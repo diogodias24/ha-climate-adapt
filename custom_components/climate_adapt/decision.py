@@ -24,7 +24,9 @@ dries; the fan may still run, and a unit that is cooling is stepped down: cool -
 only for ``coast_fan_minutes`` -> off, never cool -> off -> fan. Once the step ends or a
 coast stop is sent the unit stays off until the window ends (``coast_fan_done``). Keep
 Climate On does not hold a cooling unit. The coast result never reads heat load. It
-never blocks heat. A room that reaches a ceiling while it would coast is latched
+never blocks heat: a room under the band's low edge is never in a coast window, and in
+a coast window the heat dead-zone does not apply (``heat_band``), since a dip there does
+not recover on its own. A room that reaches a ceiling while it would coast is latched
 out of it (``coast_overridden``) until the normal ladder leaves cool, so a room
 hovering at the ceiling cannot short-cycle the compressor.
 
@@ -217,6 +219,19 @@ def dwell_remaining(state: DecisionState, now: datetime) -> float:
     return max(0.0, DIRECTION_DWELL_MINUTES - elapsed)
 
 
+def heat_band(band: Band, coast: CoastInputs | None) -> Band:
+    """The band heat is judged on: in a coast window the heat dead-zone does not apply.
+
+    The dead-zone waits out shallow dips that recover on their own. In a coast window
+    (night or dusk, forecast colder than the band's low edge) nothing lifts the room,
+    so heat starts under the low edge, or under the empty-room edge for an empty room.
+    Anywhere else the band is returned as it is.
+    """
+    if coast is None or band.heat_dead_zone <= 0 or not coast_window(coast, band.low):
+        return band
+    return replace(band, heat_start=band.low - band.idle_widen, heat_dead_zone=0.0)
+
+
 def _guard(
     want: str, state: DecisionState, inp: DecisionInputs, fan_failed: bool = False
 ) -> tuple[str | None, str | None, int]:
@@ -298,7 +313,9 @@ def _turn_off_reason(reason: str, held: str, temp: float, tc: float) -> str:
 
 def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
     """Run the ladder for one tick."""
-    temp, band, now = inp.room_temp, inp.band, inp.now
+    temp, now = inp.room_temp, inp.now
+    coast = inp.coast
+    band = heat_band(inp.band, coast)
     tc = band.tc
     base_trigger = tc + COOL_START_ABOVE_TC
     trigger = band.cool_start
@@ -327,8 +344,8 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
         and outside >= HEAT_EXIT_OUTSIDE_C
     )
     heat_wanted = temp < band.heat_start or (heat_latched and not heat_released)
-    coast = inp.coast
-    window = coast is not None and coast_window(coast, band.low)
+    # Coast only holds cooling back; under the band's low edge there is none to hold.
+    window = coast is not None and temp >= band.low and coast_window(coast, band.low)
     gauge = reached(coast, temp) if coast is not None and window else None
     overridden = window and (state.coast_overridden or gauge is not None)
     coasting = window and not overridden and not heat_wanted

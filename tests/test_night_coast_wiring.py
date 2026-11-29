@@ -219,6 +219,57 @@ class TestNightCoastThroughTheCoordinator:
         assert {r["kind"] for r in office.command_history} == {"skip_comfort_hold"}
 
 
+#: Just under the band's low edge, inside the default 0.4 K heat dead-zone.
+DIP = round(BAND_LOW - 0.2, 2)
+
+
+class TestHeatOnAColdNight:
+    """Coast never holds heat back: no dead-zone in a coast window, no coast under the band."""
+
+    @pytest.mark.asyncio
+    async def test_a_dip_inside_the_dead_zone_is_heated_at_night(
+        self, hass, office, calls
+    ) -> None:
+        await _tick(hass, office, room=DIP)
+        assert _sent(calls) == ["heat"]
+        assert office.comfort["action"] == "heat"
+        assert office.comfort["heat_starts_below"] == round(BAND_LOW, 2)
+        assert office.comfort["heat_dead_zone"] == 0.4
+        assert "Coasting" not in office.comfort["reason"]
+        view = office.comfort["night_coast"]
+        assert view["active"] is False
+        assert view["overridden"] is False
+        assert view["coast_fan_done"] is False
+
+    @pytest.mark.asyncio
+    async def test_the_same_dip_by_day_waits_out_the_dead_zone(
+        self, hass, office, calls
+    ) -> None:
+        hass.states.async_set(SUN, "above_horizon")
+        await _tick(hass, office, room=DIP)
+        assert calls == []
+        assert office.comfort["heat_starts_below"] == round(BAND_LOW - 0.4, 2)
+        assert "dead-zone" in office.comfort["reason"]
+
+    @pytest.mark.asyncio
+    async def test_the_same_dip_with_coast_switched_off_waits_out_the_dead_zone(
+        self, hass, office, calls
+    ) -> None:
+        office.night_coast_enabled = False
+        await _tick(hass, office, room=DIP)
+        assert calls == []
+        assert "dead-zone" in office.comfort["reason"]
+
+    @pytest.mark.asyncio
+    async def test_a_room_at_the_low_edge_coasts_and_is_not_heated(
+        self, hass, office, calls
+    ) -> None:
+        await _tick(hass, office, room=round(BAND_LOW, 2))
+        assert calls == []
+        assert office.comfort["reason"].startswith("Coasting: night")
+        assert office.comfort["night_coast"]["active"] is True
+
+
 class TestTheForecastRead:
     @pytest.mark.asyncio
     async def test_at_most_one_read_per_thirty_minutes(

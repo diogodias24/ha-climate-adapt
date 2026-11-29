@@ -111,6 +111,8 @@ class Band:
     heat_start: float
     cool_start: float
     heat_dead_zone: float = 0.0
+    # The empty-room widening of the start edges (0 for an occupied room).
+    idle_widen: float = 0.0
 
 
 def comfort_band(
@@ -136,6 +138,7 @@ def comfort_band(
         heat_start=heat_start,
         cool_start=tc + COOL_START_ABOVE_TC + widen,
         heat_dead_zone=heat_dead_zone,
+        idle_widen=widen,
     )
 
 

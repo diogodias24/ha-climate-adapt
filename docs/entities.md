@@ -29,7 +29,7 @@ text says what each one does.
 | Dusk Coast PV | Dusk starts, in the afternoon, once the house PV power is under this many kilowatts (or the sun is under the elevation limit) and the outside is cooler than the room by the outside gap. |
 | Dusk Coast Outside Gap | Dusk coast, and the outside-temperature stand-in when there is no forecast, need the outside to be at least this many kelvin cooler than the room. |
 | Coast Fan Minutes | How long a coasting room runs the fan only, after the unit was cooling or drying, before the unit is turned off for the rest of the coast. 5-60, default 20. The unit is checked at each adaptation tick, so the fan can run up to one interval longer. |
-| Heat Dead-Zone | Heating starts only when the room is more than this many kelvin below the comfort band's low edge. Default 0.4; the supported range is 0.3-0.5. 0 heats as soon as the room is under the edge. Cooling is not affected. |
+| Heat Dead-Zone | Heating starts only when the room is more than this many kelvin below the comfort band's low edge. Default 0.4; the supported range is 0.3-0.5. 0 heats as soon as the room is under the edge. It does not apply while night coast is in its window (night or dusk with a forecast colder than the band): heat then starts under the edge. Cooling is not affected. |
 | Fresh Air Pause | After you open the room to fresh air (the fresh-air scene set in the options) the unit is not restarted for this many minutes. A new press restarts the clock, and turning the unit on by hand ends it. 15-480, default 60. |
 | Morning Cool Start | Room temperature above which morning cooling starts in the morning window (22-28, default 24.3). Cooling starts at the lower of this and the normal comfort model's start. |
 

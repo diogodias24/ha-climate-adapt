@@ -61,7 +61,7 @@ The band is not where a unit starts; it is where the room is considered comforta
 
 | Edge | Where | Why |
 | --- | --- | --- |
-| Heat starts | Below the band's low edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it |
+| Heat starts | Below the band's low edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there the dead-zone does not apply and heat starts under the low edge |
 | Cooling starts | Above the comfort temperature by 0.8 | Well under the band top, so there is room to try the fan first |
 | Band top (ceiling for the fan) | Comfort temperature plus 1.5 | Where the fan is no longer enough |
 
@@ -116,7 +116,7 @@ Heat starts when the room is under the heat start (see the table above). Once st
 
 There is one early exit: when it is mild outside, the latch is released once the room is at least 0.5 above the band's low edge and the outside is 18.0 or more. This only ends a heat run that is already going; it never changes when heating starts. An unreadable outside sensor means the full run continues.
 
-Heat is first in the ladder and night coast never blocks it.
+Heat is first in the ladder and night coast never blocks it: in a coast window the heat dead-zone does not apply, and a room under the band's low edge is never coasting.
 
 ### Sun load
 
@@ -223,6 +223,7 @@ It applies, below heat in the ladder, when all of these hold:
 - Night is on (default) and it is night (`sun.sun` below the horizon) or dusk (below).
 - The minimum of the next 8 hours of hourly forecast (adjustable 2 to 12) is below the band's low edge, less a margin (default 0, adjustable 0 to 5).
 - The room is under the ceiling (default 25.0, adjustable 22 to 30).
+- The room is at or above the band's low edge.
 - Heat is not wanted.
 
 Missing inputs mean it does not apply; the signal can only hold cooling back when everything is readable. The forecast is the hourly forecast of the room's weather entity (an option), read about every 30 minutes, or every 2 minutes while none is held, and kept for at most 3 hours. If there is no usable forecast, or no weather entity is set, the current outside temperature stands in for the forecast minimum, but only when it is at least 2.0 below the room. Changing the weather entity drops the forecast read from the old one.
