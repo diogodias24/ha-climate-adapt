@@ -28,7 +28,7 @@ from custom_components.climate_adapt.night_coast import (
     FORECAST_RETRY_MINUTES,
 )
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_motion
 from .external_entities import PV_POWER_SENSOR, WEATHER_ENTITY
 
 if TYPE_CHECKING:
@@ -259,6 +259,21 @@ class TestHeatOnAColdNight:
         await _tick(hass, office, room=DIP)
         assert calls == []
         assert "dead-zone" in office.comfort["reason"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("sun", "heats"), [("below_horizon", True), ("above_horizon", False)])
+    async def test_an_empty_room_heats_at_the_low_edge_in_a_coast_window_only(
+        self, hass, office, calls, freezer, *, sun, heats
+    ) -> None:
+        office.enable_motion = True
+        office.motion_sensor = "binary_sensor.office_motion"
+        set_motion(hass, freezer, "off", office.motion_hold_minutes)
+        hass.states.async_set(SUN, sun)
+        await _tick(hass, office, room=DIP)
+        assert (_sent(calls) == ["heat"]) is heats
+        edge = BAND_LOW if heats else BAND_LOW - 1.0
+        assert office.comfort["heat_starts_below"] == round(edge, 2)
+        assert office.comfort["action"] == ("heat" if heats else "off")
 
     @pytest.mark.asyncio
     async def test_a_room_at_the_low_edge_coasts_and_is_not_heated(

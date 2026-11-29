@@ -61,7 +61,7 @@ The band is not where a unit starts; it is where the room is considered comforta
 
 | Edge | Where | Why |
 | --- | --- | --- |
-| Heat starts | Below the band's low edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there the dead-zone does not apply and heat starts under the low edge |
+| Heat starts | Below the band's low edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there neither the dead-zone nor the empty-room widening applies and heat starts under the low edge exactly |
 | Cooling starts | Above the comfort temperature by 0.8 | Well under the band top, so there is room to try the fan first |
 | Band top (ceiling for the fan) | Comfort temperature plus 1.5 | Where the fan is no longer enough |
 
@@ -71,7 +71,7 @@ If a motion (occupancy) sensor is enabled, a room counts as empty only when the 
 
 When the sensor goes from `off` to `on` and the unit is off, the room is evaluated at once instead of waiting for the next interval. At most one such evaluation happens per room every 5 minutes; extra events are dropped, not queued. A unit that is already running is never evaluated this way. An arrival does not complete a direction change that the regular ticks were confirming, and during an active night coast an arrival is held to the normal interval.
 
-If both the dead-zone and the empty-room widening apply to heat, the larger one is used; they do not add.
+If both the dead-zone and the empty-room widening apply to heat, the larger one is used; they do not add. In a night coast window neither applies to heat: an empty room starts heat at the band's low edge like an occupied one. Cooling keeps the widening.
 
 ## The decision ladder
 

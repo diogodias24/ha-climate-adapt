@@ -25,9 +25,10 @@ only for ``coast_fan_minutes`` -> off, never cool -> off -> fan. Once the step e
 coast stop is sent the unit stays off until the window ends (``coast_fan_done``). Keep
 Climate On does not hold a cooling unit. The coast result never reads heat load. It
 never blocks heat: a room under the band's low edge is never in a coast window, and in
-a coast window the heat dead-zone does not apply (``heat_band``), since a dip there does
-not recover on its own. A room that reaches a ceiling while it would coast is latched
-out of it (``coast_overridden``) until the normal ladder leaves cool, so a room
+a coast window heat starts at the low edge exactly (``heat_band``): neither the heat
+dead-zone nor the empty-room widening applies, since a dip there does not recover on
+its own. A room that reaches a ceiling while it would coast is latched out of it
+(``coast_overridden``) until the normal ladder leaves cool, so a room
 hovering at the ceiling cannot short-cycle the compressor.
 
 A heat run that is latched inside the band is released early when it is mild
@@ -220,16 +221,16 @@ def dwell_remaining(state: DecisionState, now: datetime) -> float:
 
 
 def heat_band(band: Band, coast: CoastInputs | None) -> Band:
-    """The band heat is judged on: in a coast window the heat dead-zone does not apply.
+    """The band heat is judged on: in a coast window heat starts at the low edge exactly.
 
-    The dead-zone waits out shallow dips that recover on their own. In a coast window
-    (night or dusk, forecast colder than the band's low edge) nothing lifts the room,
-    so heat starts under the low edge, or under the empty-room edge for an empty room.
+    The heat dead-zone and the empty-room widening both wait for a dip that may recover
+    by itself. In a coast window (night or dusk, forecast colder than the band's low
+    edge) nothing lifts the room, so neither applies, whether the room is empty or not.
     Anywhere else the band is returned as it is.
     """
-    if coast is None or band.heat_dead_zone <= 0 or not coast_window(coast, band.low):
+    if coast is None or band.heat_start == band.low or not coast_window(coast, band.low):
         return band
-    return replace(band, heat_start=band.low - band.idle_widen, heat_dead_zone=0.0)
+    return replace(band, heat_start=band.low, heat_dead_zone=0.0)
 
 
 def _guard(

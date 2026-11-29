@@ -196,14 +196,53 @@ class TestNoCoastUnderTheLowEdge:
         assert decision.action == ACTION_HEAT
         assert decision.state.coast_overridden is False
 
-    def test_an_empty_room_waits_its_own_kelvin_and_is_not_coasting(self) -> None:
-        # The empty-room widening is about occupancy, not the dead-zone; coast does not
-        # change it, and the room still says why it waits.
-        decision = _go(DEEP, idle=True)
-        assert decision.action == ACTION_OFF
-        assert "room is empty" in decision.reason
+    @pytest.mark.parametrize("temp", [DIP, DEEP, 20.4])
+    def test_an_empty_room_heats_and_is_not_coasting(self, temp: float) -> None:
+        decision = _go(temp, idle=True)
+        assert decision.action == ACTION_HEAT
+        assert "room is empty" not in decision.reason
         assert "Coasting" not in decision.reason
-        assert _go(20.4, idle=True).action == ACTION_HEAT
+
+
+class TestEmptyRoomInACoastWindow:
+    """An empty room in a coast window starts heat at the band's low edge, like an occupied one."""
+
+    @pytest.mark.parametrize("coast", [NIGHT, DUSK, FALLBACK], ids=["night", "dusk", "fallback"])
+    @pytest.mark.parametrize("zone", [0.0, ZONE, 1.0], ids=["zone-0", "zone-0.4", "zone-1.0"])
+    def test_an_idle_room_a_little_under_tc_minus_2_heats(
+        self, coast: CoastInputs, zone: float
+    ) -> None:
+        # The shape of the recorded case: idle room, Tc - 2.2, in a coast window.
+        temp = round(TC - 2.2, 6)
+        decision = _go(temp, coast=coast, zone=zone, idle=True)
+        assert decision.action == ACTION_HEAT
+        assert decision.setpoint == HEAT_SETPOINT
+        assert decision.send is True
+        assert decision.reason.startswith("Room 21.3 C is below the comfort band")
+        assert decision.reason.endswith("heating to 23.0 C.")
+        assert "room is empty" not in decision.reason
+
+    def test_an_idle_room_at_the_low_edge_does_not_heat_and_coasts(self) -> None:
+        decision = _go(LOW, idle=True)
+        assert decision.action == ACTION_OFF
+        assert decision.reason.startswith("Coasting: night")
+
+    def test_an_idle_room_heats_at_the_same_temperature_as_an_occupied_one(self) -> None:
+        for temp in (LOW - 0.01, DIP, DEEP, 20.0):
+            assert _go(temp, idle=True).action == _go(temp).action == ACTION_HEAT
+
+    def test_the_idle_heat_edge_is_the_low_edge(self) -> None:
+        for zone in (0.0, ZONE, 1.0):
+            band = heat_band(comfort_band(TC, True, zone), NIGHT)
+            assert band.heat_start == LOW
+            assert band.heat_dead_zone == 0.0
+
+    def test_cooling_keeps_the_empty_room_widening(self) -> None:
+        idle = heat_band(comfort_band(TC, True, ZONE), NIGHT)
+        assert idle.cool_start == comfort_band(TC, True).cool_start
+        assert idle.cool_start > comfort_band(TC, False).cool_start
+        assert idle.low == LOW
+        assert idle.high == comfort_band(TC, True).high
 
 
 class TestCoastStillHoldsCooling:
@@ -256,7 +295,7 @@ class TestOutsideAWindowTheDeadZoneIsUnchanged:
         assert heat_band(band, None) is band
         assert band.heat_start == HEAT_START_BY_DAY
 
-    def test_a_zero_dead_zone_is_unchanged(self) -> None:
+    def test_a_zero_dead_zone_in_a_window_is_unchanged_for_an_occupied_room(self) -> None:
         band = comfort_band(TC, False, 0.0)
         assert heat_band(band, NIGHT) is band
         for temp in (DIP, LOW - 0.01, DEEP):
@@ -265,12 +304,18 @@ class TestOutsideAWindowTheDeadZoneIsUnchanged:
             assert coasting.reason == today.reason
         assert _go(LOW, zone=0.0).action == ACTION_OFF
 
-    def test_an_empty_room_in_a_window_keeps_its_widening(self) -> None:
-        band = heat_band(comfort_band(TC, True, ZONE), NIGHT)
+    @pytest.mark.parametrize(
+        "coast",
+        [DAY, None, replace(NIGHT, forecast_min=None), replace(NIGHT, forecast_min=LOW)],
+        ids=["by-day", "switched-off", "no-forecast", "forecast-at-edge"],
+    )
+    def test_an_empty_room_outside_a_window_keeps_its_kelvin(
+        self, coast: CoastInputs | None
+    ) -> None:
+        band = comfort_band(TC, True, ZONE)
+        assert heat_band(band, coast) is band
         assert band.heat_start == LOW - 1.0
-        assert heat_band(comfort_band(TC, True, ZONE), NIGHT) == comfort_band(TC, True, 0.0)
-
-    def test_a_dead_zone_wider_than_the_empty_room_widening_drops_to_it(self) -> None:
-        # Dead-zone 1.0 equals the widening: the empty-room edge rules, in or out of a window.
-        assert heat_band(comfort_band(TC, True, 1.0), NIGHT).heat_start == LOW - 1.0
-        assert heat_band(comfort_band(TC, False, 1.0), NIGHT).heat_start == LOW
+        decision = _go(DIP, coast=coast, idle=True)
+        assert decision.action == ACTION_OFF
+        assert "room is empty" in decision.reason
+        assert _go(20.4, coast=coast, idle=True).action == ACTION_HEAT
