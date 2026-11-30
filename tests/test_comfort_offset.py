@@ -26,7 +26,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.climate_adapt import async_remove_retired_offset_numbers
+from custom_components.climate_adapt import RETIRED_DUSK_SETTING, async_remove_retired_numbers
 from custom_components.climate_adapt.comfort import (
     COMFORT_OFFSET_MAX_C,
     COMFORT_OFFSET_MIN_C,
@@ -56,11 +56,10 @@ if TYPE_CHECKING:
 PREFIX = DOMAIN.lower()
 NUMBER = f"number.{PREFIX}_comfort_offset"
 SUN = "sun.sun"
-PV = "sensor.pv_power"
 TC = 23.0
 LOW = 21.0
 DAY = {"elevation": 40.0, "rising": False}
-#: A low sun with weak PV and an outside cooler than the room by more than the gap.
+#: A low setting sun; the tests put the outside cooler than the room by more than the gap.
 DUSK = {"elevation": 4.0, "rising": False}
 
 
@@ -314,7 +313,6 @@ class TestCoast:
     @pytest.mark.asyncio
     async def test_at_dusk_it_is_ignored(self, hass: HomeAssistant, office, calls) -> None:
         hass.states.async_set(SUN, "above_horizon", DUSK)
-        hass.states.async_set(PV, "0.4", {"unit_of_measurement": "kW"})
         office.comfort_offset = -1.0
         with patch.object(office, "usable_outside_temp", return_value=15.0):
             await _tick(hass, office, 23.5)
@@ -542,6 +540,26 @@ class TestTheRetiredNumber:
         assert float(hass.states.get(NUMBER).state) == 0.0
 
     @pytest.mark.asyncio
+    async def test_setup_removes_the_retired_dusk_number_too(
+        self, hass: HomeAssistant, mock_config_entry
+    ) -> None:
+        mock_config_entry.add_to_hass(hass)
+        registry = er.async_get(hass)
+        own = mock_config_entry.entry_id
+        old = registry.async_get_or_create(
+            "number", DOMAIN, f"{own}_{RETIRED_DUSK_SETTING}", config_entry=mock_config_entry
+        ).entity_id
+        await _setup(hass, mock_config_entry)
+        assert registry.async_get(old) is None
+        assert hass.states.get(old) is None
+        dusk_numbers = sorted(
+            e.unique_id.removeprefix(f"{own}_")
+            for e in er.async_entries_for_config_entry(registry, own)
+            if e.domain == "number" and "dusk_coast" in e.unique_id
+        )
+        assert dusk_numbers == ["dusk_coast_outside_gap", "dusk_coast_sun_elevation"]
+
+    @pytest.mark.asyncio
     async def test_it_touches_nothing_else(
         self, hass: HomeAssistant, mock_config_entry
     ) -> None:
@@ -587,6 +605,25 @@ class TestTheRetiredNumber:
             registry.async_get_or_create(
                 "number", DOMAIN, f"{own}_x_offset", config_entry=mock_config_entry
             ),
+            # The dusk numbers that stay, under entity_ids a re-creation would not give.
+            registry.async_get_or_create(
+                "number",
+                DOMAIN,
+                f"{own}_dusk_coast_sun_elevation",
+                config_entry=mock_config_entry,
+                suggested_object_id="kept_dusk_elevation",
+            ),
+            registry.async_get_or_create(
+                "number",
+                DOMAIN,
+                f"{own}_dusk_coast_outside_gap",
+                config_entry=mock_config_entry,
+                suggested_object_id="kept_dusk_gap",
+            ),
+            # The retired dusk store key as a sensor: not a number, kept.
+            registry.async_get_or_create(
+                "sensor", DOMAIN, f"{own}_{RETIRED_DUSK_SETTING}", config_entry=mock_config_entry
+            ),
         ]
         await _setup(hass, mock_config_entry)
         for reg_entry in kept:
@@ -603,8 +640,8 @@ class TestTheRetiredNumber:
         self._retired(
             registry, mock_config_entry, f"{mock_config_entry.entry_id}_x_boost"
         )
-        assert async_remove_retired_offset_numbers(hass, mock_config_entry) == 1
-        assert async_remove_retired_offset_numbers(hass, mock_config_entry) == 0
+        assert async_remove_retired_numbers(hass, mock_config_entry) == 1
+        assert async_remove_retired_numbers(hass, mock_config_entry) == 0
         await _setup(hass, mock_config_entry)
         before = {e.entity_id for e in registry.entities.values()}
         await hass.config_entries.async_reload(mock_config_entry.entry_id)
@@ -617,7 +654,7 @@ class TestTheRetiredNumber:
         self, hass: HomeAssistant, mock_config_entry
     ) -> None:
         mock_config_entry.add_to_hass(hass)
-        assert async_remove_retired_offset_numbers(hass, mock_config_entry) == 0
+        assert async_remove_retired_numbers(hass, mock_config_entry) == 0
         await _setup(hass, mock_config_entry)
         assert float(hass.states.get(NUMBER).state) == 0.0
 

@@ -279,7 +279,7 @@ class TestFanEscalation:
         assert _go(24.1, state, outside_temp=15.0).action == ACTION_FAN
 
     def test_heat_load_cools_from_off_with_no_fan_stage(self) -> None:
-        note = "sun on the window, PV 3.4 kW, blind open"
+        note = "sun on the window (binary_sensor.office_sun_on_window)"
         got = _go(24.1, outside_temp=15.0, heat_load=True, heat_load_note=note)
         assert (got.action, got.row, got.refusal) == (ACTION_COOL, 3, None)
         assert f"{note}: cooling now, not fan first, to 23.5 C." in got.reason

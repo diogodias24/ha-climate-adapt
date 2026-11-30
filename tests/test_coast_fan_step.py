@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The coast fan step: cool -> fan -> off at dusk, tested on a flapping PV reading.
+"""The coast fan step: cool -> fan -> off at dusk, tested on a flapping sun-load input.
 
 The unit is cooling in the afternoon sun; at dusk the coast starts. The ladder is asked a
 once-a-minute question, and the coast fan decision must not flip between off and fan just
-because the PV reading wobbles around the heat-load threshold: the step is a latch (cool,
-then a timed fan, then off), not a function of the latest PV value. An arrival tick skips
-the interval hold, so it must not send a fan start the step has already used up.
+because the Sun on window input flaps on and off: the step is a latch (cool, then a timed
+fan, then off), not a function of the latest sun-load reading. An arrival tick skips the
+interval hold, so it must not send a fan start the step has already used up.
 
 Tc is pinned (Hybrid) so the band and the cooling start are fixed, with a ceiling of 25.0.
-The sun is low (8 deg, so dusk holds on elevation alone) while the PV wobbles around
-1.0 kW. The unit is a fake that follows the services it is sent.
+The sun is low (8 deg, so dusk holds) while the Sun on window input flaps. The unit is a
+fake that follows the services it is sent.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from custom_components.climate_adapt.night_coast import (
 )
 
 from .comfort_helpers import FULL_UNIT, MOTION_SENSOR, prepare_live, register_climate
-from .external_entities import HEAT_LOAD_BLIND, PV_POWER_SENSOR
+from .external_entities import SUN_ON_WINDOW
 from .test_night_coast_wiring import Weather
 
 if TYPE_CHECKING:
@@ -63,12 +63,11 @@ CLIMATE = "climate.office_ac"
 TEMP = "sensor.office_temperature"
 HUMIDITY = "sensor.office_humidity"
 SUN = "sun.sun"
-BLIND = HEAT_LOAD_BLIND
 TC = 22.2
 ROOM = 24.0
 DUSK_DAY = datetime(2031, 11, 11, 17, 0, tzinfo=dt_util.UTC)
-# Five PV readings (kW), one a minute, wobbling up and down around the 1.0 threshold.
-PV_WOBBLE = [0.91, 1.17, 0.83, 1.06, 0.38]
+# Five Sun on window readings, one a minute, flapping off and on.
+SUN_LOAD_WOBBLE = ["off", "on", "off", "on", "off"]
 COAST_NOW = datetime(2031, 11, 11, 22, 0, tzinfo=dt_util.UTC)
 COAST = CoastInputs(
     night=True,
@@ -151,7 +150,7 @@ def office(hass, mock_config_entry_with_motion, unit, weather, freezer):
     hass.states.async_set(HUMIDITY, "50.0")
     hass.states.async_set(MOTION_SENSOR, "off")
     coordinator.async_track_motion_sensor()
-    sky(hass, elevation=25.0, pv=2.5)
+    sky(hass, elevation=25.0, sun_load="on")
     unit.put("cool")
     unit.modes = ["cool"]
     with patch.object(coordinator, "usable_outside_temp", return_value=19.0):
@@ -159,10 +158,9 @@ def office(hass, mock_config_entry_with_motion, unit, weather, freezer):
     coordinator.async_stop_periodic()
 
 
-def sky(hass: HomeAssistant, *, elevation: float, pv: float) -> None:
+def sky(hass: HomeAssistant, *, elevation: float, sun_load: str) -> None:
     hass.states.async_set(SUN, "above_horizon", {"elevation": elevation, "rising": False})
-    hass.states.async_set(PV_POWER_SENSOR, str(pv), {"unit_of_measurement": "kW"})
-    hass.states.async_set(BLIND, "open")
+    hass.states.async_set(SUN_ON_WINDOW, sun_load)
 
 
 def read_room(hass: HomeAssistant, room: float = ROOM) -> None:
@@ -170,11 +168,11 @@ def read_room(hass: HomeAssistant, room: float = ROOM) -> None:
 
 
 async def minute(
-    hass: HomeAssistant, office: ClimateAdaptCoordinator, freezer: Any, *, pv: float
+    hass: HomeAssistant, office: ClimateAdaptCoordinator, freezer: Any, *, sun_load: str
 ) -> dict[str, Any]:
-    """Advance one minute, set the PV and run the periodic refresh; return the published view."""
+    """Advance one minute, set the sun load and run the periodic refresh; return the view."""
     freezer.tick(timedelta(minutes=1))
-    sky(hass, elevation=8.0, pv=pv)
+    sky(hass, elevation=8.0, sun_load=sun_load)
     read_room(hass)
     await office._async_update_data()
     return dict(office.comfort)
@@ -190,15 +188,17 @@ async def arrive(hass: HomeAssistant) -> None:
 async def dusk_scenario(
     hass: HomeAssistant, office: ClimateAdaptCoordinator, unit: Unit, freezer: Any
 ):
-    """Cool, then the coast starts, the PV wobbles for four minutes, then someone walks in."""
+    """Cool, then the coast starts, the sun load flaps for four minutes, then someone walks in."""
     read_room(hass)
     await office._async_update_data()
     freezer.tick(timedelta(minutes=19))
-    await minute(hass, office, freezer, pv=1.45)
+    await minute(hass, office, freezer, sun_load="on")
     views = [dict(office.comfort)]
-    views += [await minute(hass, office, freezer, pv=pv) for pv in PV_WOBBLE[:-1]]
+    views += [
+        await minute(hass, office, freezer, sun_load=load) for load in SUN_LOAD_WOBBLE[:-1]
+    ]
     freezer.tick(timedelta(minutes=1))
-    sky(hass, elevation=8.0, pv=PV_WOBBLE[-1])
+    sky(hass, elevation=8.0, sun_load=SUN_LOAD_WOBBLE[-1])
     read_room(hass)
     await arrive(hass)
     return views
@@ -214,7 +214,7 @@ class TestDusk:
         assert unit.modes[:2] == ["cool", "fan_only"], (unit.modes, unit.sent())
 
     @pytest.mark.asyncio
-    async def test_the_view_does_not_follow_the_pv(self, hass, office, unit, freezer) -> None:
+    async def test_the_view_does_not_follow_the_sun_load(self, hass, office, unit, freezer) -> None:
         views = await dusk_scenario(hass, office, unit, freezer)
 
         actions = [view["action"] for view in views]
@@ -440,7 +440,7 @@ class TestTheArrivalTickIsHeldToTheInterval:
     ) -> None:
         unit.put("off")
         unit.modes = []
-        sky(hass, elevation=8.0, pv=0.4)
+        sky(hass, elevation=8.0, sun_load="off")
         read_room(hass)
 
         await arrive(hass)
@@ -453,7 +453,7 @@ class TestTheArrivalTickIsHeldToTheInterval:
     async def test_the_same_arrival_by_day_is_not_held(self, hass, office, unit) -> None:
         unit.put("off")
         unit.modes = []
-        sky(hass, elevation=40.0, pv=0.4)
+        sky(hass, elevation=40.0, sun_load="off")
         hass.states.async_set(SUN, "above_horizon", {"elevation": 40.0, "rising": False})
         read_room(hass, 25.2)
 
@@ -465,7 +465,7 @@ class TestTheArrivalTickIsHeldToTheInterval:
     async def test_a_heat_arrival_in_the_dusk_window_is_not_held(self, hass, office, unit) -> None:
         unit.put("off")
         unit.modes = []
-        sky(hass, elevation=8.0, pv=0.4)
+        sky(hass, elevation=8.0, sun_load="off")
         read_room(hass, 19.0)
 
         await arrive(hass)
@@ -563,7 +563,7 @@ class TestEveryRoom:
 
 def read_room_at(hass: HomeAssistant, coordinator: ClimateAdaptCoordinator) -> None:
     hass.states.async_set(coordinator.temp_sensor, str(ROOM))
-    sky(hass, elevation=8.0, pv=0.4)
+    sky(hass, elevation=8.0, sun_load="off")
 
 
 async def _room(
@@ -583,7 +583,7 @@ async def _room(
     prepare_live(coordinator, target=TC, room=ROOM, keep_on=keep_on)
     hass.states.async_set(sensor, str(ROOM))
     hass.states.async_set(sensor.replace("temperature", "humidity"), "50.0")
-    sky(hass, elevation=25.0, pv=2.5)
+    sky(hass, elevation=25.0, sun_load="on")
     unit.put("cool")
     unit.modes = ["cool"]
     await coordinator._async_update_data()

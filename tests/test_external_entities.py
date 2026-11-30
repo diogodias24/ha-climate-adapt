@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The weather entity, the PV power sensor and the sun-load blind are entry options.
+"""The weather entity and the Sun on window entity are entry options.
 
 Two promises are pinned here.
 
-* Configured, a room decides exactly as it did when these entities were
-  constants in the code: the same sun-load reading for every input state, the
-  forecast read from the configured weather entity, the dusk PV read from the
-  configured sensor.
+* Configured, a room reads its sun load off the configured Sun on window entity
+  and its forecast off the configured weather entity; dusk reads neither.
 * Unset, an entry -- including one created before the options existed --
   loads and runs with no sun load, no forecast read and nothing logged, the
   outside temperature standing in for the forecast as on a failed read.
@@ -14,7 +12,6 @@ Two promises are pinned here.
 
 from __future__ import annotations
 
-import itertools
 import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -24,27 +21,21 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import selector
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.climate_adapt import RETIRED_OPTION_KEYS
 from custom_components.climate_adapt.const import (
     CONF_CLIMATE_ENTITY,
-    CONF_HEAT_LOAD_BLIND,
-    CONF_HEAT_LOAD_PV_THRESHOLD,
     CONF_HUMIDITY_SENSOR,
-    CONF_PV_POWER_SENSOR,
+    CONF_SUN_ON_WINDOW,
     CONF_TEMP_SENSOR,
     CONF_WEATHER_ENTITY,
     DEFAULT_NAME,
     DOMAIN,
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
-from custom_components.climate_adapt.heat_load import (
-    NO_HEAT_LOAD,
-    HeatLoadInputs,
-    read_heat_load,
-)
+from custom_components.climate_adapt.heat_load import NO_HEAT_LOAD, read_heat_load
 
 from .comfort_helpers import decide, prepare_live, register_climate
 from .flow_helpers import prefill_submission
@@ -67,17 +58,12 @@ CLIMATE = "climate.office_ac"
 # Deliberately not the ids the shared fixtures use, so a pass cannot come from
 # a leftover constant.
 WEATHER = "weather.room_forecast"
-PV = "sensor.roof_pv_power"
-BLIND = "cover.room_window"
+WINDOW = "binary_sensor.room_window_sun"
 CONFIGURED = {
     CONF_WEATHER_ENTITY: WEATHER,
-    CONF_PV_POWER_SENSOR: PV,
-    CONF_HEAT_LOAD_BLIND: BLIND,
-    CONF_HEAT_LOAD_PV_THRESHOLD: 1.0,
+    CONF_SUN_ON_WINDOW: WINDOW,
 }
-# The sun-load inputs exactly as the code's old fixed table held them for the
-# one room it knew: sun.sun, that room's PV sensor and blind, 1.0 kW.
-OLD_TABLE_ENTRY = HeatLoadInputs(sun=SUN, pv=PV, blind=BLIND, pv_threshold_kw=1.0)
+ENTITY_KEYS = (CONF_WEATHER_ENTITY, CONF_SUN_ON_WINDOW)
 
 
 def _entry(data: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
@@ -100,74 +86,50 @@ def _coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> ClimateAdaptCoo
     return ClimateAdaptCoordinator(hass, entry)
 
 
-def _put(hass: HomeAssistant, entity_id: str, value: tuple[str, dict] | str | None) -> None:
+def _put(hass: HomeAssistant, entity_id: str, value: str | None) -> None:
     if value is None:
         hass.states.async_remove(entity_id)
-    elif isinstance(value, tuple):
-        hass.states.async_set(entity_id, value[0], value[1])
     else:
         hass.states.async_set(entity_id, value)
 
 
-SUN_STATES = ["above_horizon", "below_horizon", "unavailable", None]
-PV_STATES: list[tuple[str, dict] | None] = [
-    ("3.7", {"unit_of_measurement": "kW"}),
-    ("1.0", {"unit_of_measurement": "kW"}),
-    ("0.99", {"unit_of_measurement": "kW"}),
-    ("1500", {"unit_of_measurement": "W"}),
-    ("unknown", {"unit_of_measurement": "kW"}),
-    None,
-]
-BLIND_STATES = ["open", "stopped", "closed", "unavailable", None]
-GRID = list(itertools.product(SUN_STATES, PV_STATES, BLIND_STATES))
+WINDOW_STATES = ["on", "off", "unavailable", "unknown", None]
+SUN_STATES = ["above_horizon", "below_horizon", None]
 
 
-class TestSunLoadEquivalence:
-    @pytest.mark.parametrize(("sun", "pv", "blind"), GRID)
-    def test_a_configured_room_reads_what_the_old_table_entry_read(
-        self, hass: HomeAssistant, sun, pv, blind
+class TestSunLoad:
+    @pytest.mark.parametrize("window", WINDOW_STATES)
+    @pytest.mark.parametrize("sun", SUN_STATES)
+    def test_a_configured_room_reads_its_window_entity_and_nothing_else(
+        self, hass: HomeAssistant, window, sun
     ) -> None:
         coordinator = _coordinator(hass, _entry(options=CONFIGURED))
+        _put(hass, WINDOW, window)
         _put(hass, SUN, sun)
-        _put(hass, PV, pv)
-        _put(hass, BLIND, blind)
-        old = read_heat_load(
-            OLD_TABLE_ENTRY, hass.states.get(SUN), hass.states.get(PV), hass.states.get(BLIND)
-        )
-        assert coordinator._read_heat_load() == old
+        got = coordinator._read_heat_load()
+        assert got == read_heat_load(WINDOW, hass.states.get(WINDOW))
+        assert got.active is (window == "on")
+
+    def test_an_input_boolean_works_the_same(self, hass: HomeAssistant) -> None:
+        helper = "input_boolean.room_window_sun"
+        coordinator = _coordinator(hass, _entry(options={CONF_SUN_ON_WINDOW: helper}))
+        _put(hass, helper, "on")
+        assert coordinator._read_heat_load().active is True
+        _put(hass, helper, "off")
+        assert coordinator._read_heat_load().active is False
 
     @pytest.mark.parametrize(
         "options",
-        [
-            {},
-            {CONF_PV_POWER_SENSOR: PV},
-            {CONF_HEAT_LOAD_BLIND: BLIND},
-            {CONF_PV_POWER_SENSOR: PV, CONF_HEAT_LOAD_BLIND: None},
-            {CONF_HEAT_LOAD_PV_THRESHOLD: 0.5},
-        ],
-        ids=["nothing", "pv_only", "blind_only", "blind_cleared", "threshold_only"],
+        [{}, {CONF_SUN_ON_WINDOW: None}, {CONF_WEATHER_ENTITY: WEATHER}],
+        ids=["nothing", "cleared", "weather_only"],
     )
-    def test_a_room_without_both_inputs_never_has_sun_load(
+    def test_a_room_without_the_input_never_has_sun_load(
         self, hass: HomeAssistant, options
     ) -> None:
-        """What the old table gave every room it had no entry for."""
         coordinator = _coordinator(hass, _entry(options=options))
         _put(hass, SUN, "above_horizon")
-        _put(hass, PV, ("9.0", {"unit_of_measurement": "kW"}))
-        _put(hass, BLIND, "open")
+        _put(hass, WINDOW, "on")
         assert coordinator._read_heat_load() is NO_HEAT_LOAD
-
-    def test_the_threshold_is_the_rooms_own(self, hass: HomeAssistant) -> None:
-        coordinator = _coordinator(
-            hass, _entry(options={**CONFIGURED, CONF_HEAT_LOAD_PV_THRESHOLD: 2.0})
-        )
-        _put(hass, SUN, "above_horizon")
-        _put(hass, BLIND, "open")
-        _put(hass, PV, ("1.5", {"unit_of_measurement": "kW"}))
-        assert coordinator._read_heat_load().active is False
-        _put(hass, PV, ("2.0", {"unit_of_measurement": "kW"}))
-        assert coordinator._read_heat_load().active is True
-        assert coordinator._read_heat_load().inputs["pv_threshold_kw"] == 2.0
 
 
 @pytest.fixture
@@ -190,8 +152,7 @@ class TestSunLoadDecision:
         coordinator = _coordinator(hass, _entry(options=options))
         prepare_live(coordinator, target=23.2, room=24.3)
         _put(hass, SUN, "above_horizon")
-        _put(hass, PV, ("3.7", {"unit_of_measurement": "kW"}))
-        _put(hass, BLIND, "open")
+        _put(hass, WINDOW, "on")
         await decide(hass, coordinator, "off")
         assert calls[0].data["hvac_mode"] == sent
         assert coordinator.comfort["heat_load"] is load
@@ -315,24 +276,22 @@ class TestTheWeatherEntity:
 
 
 @pytest.mark.usefixtures("freezer", "forecasts")
-class TestTheDuskPv:
+class TestDuskReadsOnlyTheSun:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("options", "pv_kw", "coasts"),
-        [(CONFIGURED, 0.4, True), ({CONF_WEATHER_ENTITY: WEATHER}, None, False)],
-        ids=["configured", "unset"],
+        "options", [CONFIGURED, {CONF_WEATHER_ENTITY: WEATHER}], ids=["configured", "no_window"]
     )
-    async def test_dusk_reads_the_configured_pv(
-        self, hass: HomeAssistant, calls, options, pv_kw, coasts
+    @pytest.mark.parametrize(("elevation", "coasts"), [(25.0, False), (8.0, True)])
+    async def test_dusk_is_the_sun_elevation_and_the_gap(
+        self, hass: HomeAssistant, calls, options, elevation, coasts
     ) -> None:
-        """A high sun with weak PV is dusk; with no PV sensor only the elevation can say so."""
+        """The sun-load input never makes or breaks dusk."""
         coordinator = _night_room(hass, options)
-        hass.states.async_set(SUN, "above_horizon", {"elevation": 25.0, "rising": False})
-        _put(hass, PV, ("0.4", {"unit_of_measurement": "kW"}))
+        hass.states.async_set(SUN, "above_horizon", {"elevation": elevation, "rising": False})
+        _put(hass, WINDOW, "off")
         with _outside(coordinator, 19.0):
             await _tick(hass, coordinator)
         view = coordinator.comfort["night_coast"]
-        assert view["pv_kw"] == pv_kw
         assert view["dusk"] is coasts
         assert (calls == []) is coasts
         coordinator.async_stop_periodic()
@@ -351,12 +310,14 @@ class TestAnEntryFromBeforeTheOptions:
         assert entry.state is ConfigEntryState.LOADED
         coordinator = hass.data[DOMAIN][entry.entry_id]
         assert coordinator.weather_entity is None
-        assert coordinator.pv_power_sensor is None
-        assert coordinator.heat_load_blind is None
-        assert coordinator.heat_load_pv_threshold == 1.0
+        assert coordinator.sun_on_window_entity is None
         assert coordinator._read_heat_load() is NO_HEAT_LOAD
         assert forecasts.calls == []
-        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert not [
+            r
+            for r in caplog.records
+            if r.levelno >= logging.WARNING and r.name.startswith("custom_components.climate_adapt")
+        ]
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -383,16 +344,17 @@ class TestTheOptionsForm:
         result = await _advanced_options_step(hass, entry)
         assert result["step_id"] == "advanced"
         schema = result["data_schema"]
-        configs = {
-            key: _field(schema, key)[1].config
-            for key in (CONF_WEATHER_ENTITY, CONF_PV_POWER_SENSOR, CONF_HEAT_LOAD_BLIND)
-        }
+        configs = {key: _field(schema, key)[1].config for key in ENTITY_KEYS}
         assert configs[CONF_WEATHER_ENTITY]["domain"] == ["weather"]
-        assert configs[CONF_PV_POWER_SENSOR]["domain"] == ["sensor"]
-        assert configs[CONF_PV_POWER_SENSOR]["device_class"] == ["power"]
-        assert configs[CONF_HEAT_LOAD_BLIND]["domain"] == ["cover"]
-        threshold = _field(schema, CONF_HEAT_LOAD_PV_THRESHOLD)[1]
-        assert isinstance(threshold, selector.NumberSelector)
+        assert configs[CONF_SUN_ON_WINDOW]["domain"] == ["binary_sensor", "input_boolean"]
+
+    @pytest.mark.asyncio
+    async def test_the_retired_fields_are_not_on_the_form(self, hass: HomeAssistant) -> None:
+        entry = _entry()
+        entry.add_to_hass(hass)
+        result = await _advanced_options_step(hass, entry)
+        on_form = {str(marker) for marker in result["data_schema"].schema}
+        assert on_form.isdisjoint(RETIRED_OPTION_KEYS)
 
     @pytest.mark.asyncio
     async def test_set_values_are_offered_and_round_trip(self, hass: HomeAssistant) -> None:
@@ -400,7 +362,7 @@ class TestTheOptionsForm:
         entry.add_to_hass(hass)
         result = await _advanced_options_step(hass, entry)
         schema = result["data_schema"]
-        for key in (CONF_WEATHER_ENTITY, CONF_PV_POWER_SENSOR, CONF_HEAT_LOAD_BLIND):
+        for key in ENTITY_KEYS:
             marker, _ = _field(schema, key)
             assert marker.description == {"suggested_value": CONFIGURED[key]}
         result = await hass.config_entries.options.async_configure(
@@ -419,7 +381,7 @@ class TestTheOptionsForm:
         entry.add_to_hass(hass)
         result = await _advanced_options_step(hass, entry)
         schema = result["data_schema"]
-        for key in (CONF_WEATHER_ENTITY, CONF_PV_POWER_SENSOR, CONF_HEAT_LOAD_BLIND):
+        for key in ENTITY_KEYS:
             marker, _ = _field(schema, key)
             assert not marker.description
         result = await hass.config_entries.options.async_configure(
@@ -429,9 +391,8 @@ class TestTheOptionsForm:
             result["flow_id"], user_input={}
         )
         assert result["type"] == FlowResultType.CREATE_ENTRY
-        for key in (CONF_WEATHER_ENTITY, CONF_PV_POWER_SENSOR, CONF_HEAT_LOAD_BLIND):
+        for key in (*ENTITY_KEYS, *RETIRED_OPTION_KEYS):
             assert key not in entry.options
-        assert entry.options[CONF_HEAT_LOAD_PV_THRESHOLD] == 1.0
 
     @pytest.mark.asyncio
     async def test_clearing_a_field_turns_it_off(self, hass: HomeAssistant) -> None:
@@ -439,11 +400,12 @@ class TestTheOptionsForm:
         entry.add_to_hass(hass)
         result = await _advanced_options_step(hass, entry)
         submission = prefill_submission(result["data_schema"])
-        submission.pop(CONF_HEAT_LOAD_BLIND)
+        submission.pop(CONF_SUN_ON_WINDOW)
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], user_input=submission
         )
         await hass.config_entries.options.async_configure(result["flow_id"], user_input={})
-        assert entry.options[CONF_HEAT_LOAD_BLIND] is None
-        assert entry.options[CONF_PV_POWER_SENSOR] == PV
+        assert entry.options[CONF_SUN_ON_WINDOW] is None
+        assert entry.options[CONF_WEATHER_ENTITY] == WEATHER
+        hass.states.async_set(WINDOW, "on")
         assert ClimateAdaptCoordinator(hass, entry)._read_heat_load() is NO_HEAT_LOAD

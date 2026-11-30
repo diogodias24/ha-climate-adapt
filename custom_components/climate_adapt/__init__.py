@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -28,9 +29,21 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
 ]
 
-# Before 2026.11.30.2 the comfort offset number had another unique_id, ending in
-# this; no other entity of the integration ever had a unique_id ending so.
-RETIRED_OFFSET_UNIQUE_ID_END = "_boost"
+_LOGGER = logging.getLogger(__name__)
+
+# The dusk power threshold, retired in 2026.11.30.2: its store key and the end of
+# its number's unique_id. A stored value is not read and goes at the next save.
+RETIRED_DUSK_SETTING = "dusk_coast_pv"
+
+# Number entities retired in 2026.11.30.2, by the end of their unique_id: the
+# comfort offset's old unique_id, and the dusk power threshold. No other entity of
+# the integration ever had a unique_id ending in either.
+RETIRED_NUMBER_UNIQUE_ID_ENDS = ("_boost", f"_{RETIRED_DUSK_SETTING}")
+
+# Options retired in config entry 1.2: the outside power reading, the cover and the
+# threshold that used to make up sun load and part of the dusk test. Named here only
+# so the migration can drop them; nothing reads them.
+RETIRED_OPTION_KEYS = ("pv_power_sensor", "heat_load_blind", "heat_load_pv_threshold")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -50,8 +63,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if cleaned is not None:
         hass.config_entries.async_update_entry(entry, options=cleaned)
 
-    # Before the platforms load, so the old number never shows up as an orphan.
-    async_remove_retired_offset_numbers(hass, entry)
+    # Before the platforms load, so a retired number never shows up as an orphan.
+    async_remove_retired_numbers(hass, entry)
 
     loop = asyncio.get_running_loop()
 
@@ -99,8 +112,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 @callback
-def async_remove_retired_offset_numbers(hass: HomeAssistant, entry: ConfigEntry) -> int:
-    """Remove this entry's registry entries left by the comfort offset's old unique_id.
+def async_remove_retired_numbers(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Remove this entry's registry entries left by retired number unique_ids.
 
     Only number entries of this integration and this config entry are touched. A
     second run finds nothing. Returns how many were removed.
@@ -113,7 +126,7 @@ def async_remove_retired_offset_numbers(hass: HomeAssistant, entry: ConfigEntry)
         if reg_entry.domain == Platform.NUMBER
         and reg_entry.platform == DOMAIN
         and reg_entry.unique_id.startswith(prefix)
-        and reg_entry.unique_id.endswith(RETIRED_OFFSET_UNIQUE_ID_END)
+        and reg_entry.unique_id.endswith(RETIRED_NUMBER_UNIQUE_ID_ENDS)
     ]
     for entity_id in retired:
         registry.async_remove(entity_id)
@@ -133,11 +146,37 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return bool(unload_ok)
 
 
-async def async_migrate_entry(
-    hass: HomeAssistant,  # noqa: ARG001
-    config_entry: ConfigEntry,  # noqa: ARG001
-) -> bool:
-    """Migrate old entry data to the current version."""
+async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+    """Migrate old entry data to the current version.
+
+    1.1 -> 1.2 drops RETIRED_OPTION_KEYS from data and options, whatever their
+    value, and logs once when there was something to drop. A major version newer
+    than this code is refused, as Home Assistant expects.
+    """
+    if config_entry.version > 1:
+        return False
+    if config_entry.minor_version < 2:
+        dropped = sorted(
+            key
+            for key in RETIRED_OPTION_KEYS
+            if key in config_entry.data or key in config_entry.options
+        )
+        hass.config_entries.async_update_entry(
+            config_entry,
+            data={k: v for k, v in config_entry.data.items() if k not in RETIRED_OPTION_KEYS},
+            options={
+                k: v for k, v in config_entry.options.items() if k not in RETIRED_OPTION_KEYS
+            },
+            minor_version=2,
+        )
+        if dropped:
+            _LOGGER.warning(
+                "%s: removed the retired options %s. Dusk now reads only the sun "
+                "elevation and the outside gap; for sun load, set the Sun on window "
+                "entity in the options",
+                config_entry.title,
+                ", ".join(dropped),
+            )
     return True
 
 

@@ -2,40 +2,26 @@
 """Heat load on a room: sun on its window.
 
 Pure logic, no Home Assistant imports. A room under sun load skips the fan stage
-and cools at the cooling trigger. The signal is three inputs that must all be
-readable: the sun above the horizon, PV power at or above a threshold (used as a
-sunshine proxy), and the room's blind not closed (is the window exposed). Any input
-missing, ``unavailable`` or ``unknown`` means no sun load: the signal can only bring cooling
-forward, never hold it back.
+and cools at the cooling trigger. The signal is one optional input of the room,
+the Sun on window entity (a ``binary_sensor`` or ``input_boolean``): whatever sets
+it decides outside the integration. Only ``on`` is sun load; ``off``, missing,
+``unavailable`` or ``unknown`` means no sun load, so the signal can only bring
+cooling forward, never hold it back.
 
-The PV sensor, the blind and the threshold are the room's own options
-(``heat_load_inputs``). A room without both a PV sensor and a blind never has
-sun load.
+A room without a Sun on window entity never has sun load.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-SUN_ENTITY = "sun.sun"
-SUN_ABOVE_HORIZON = "above_horizon"
-BLIND_CLOSED = "closed"
+STATE_ON = "on"
 UNREADABLE = ("unavailable", "unknown", "", "none")
-
-
-@dataclass(frozen=True)
-class HeatLoadInputs:
-    sun: str
-    pv: str
-    blind: str
-    pv_threshold_kw: float
 
 
 class _StateLike(Protocol):
     state: str
-    attributes: Any
 
 
 @dataclass(frozen=True)
@@ -48,17 +34,6 @@ class HeatLoad:
 NO_HEAT_LOAD = HeatLoad(active=False, inputs=None, note=None)
 
 
-def heat_load_inputs(
-    pv: str | None, blind: str | None, pv_threshold_kw: float
-) -> HeatLoadInputs | None:
-    """The room's sun-load inputs, or None when its PV sensor or blind is not set."""
-    pv = (pv or "").strip()
-    blind = (blind or "").strip()
-    if not pv or not blind:
-        return None
-    return HeatLoadInputs(sun=SUN_ENTITY, pv=pv, blind=blind, pv_threshold_kw=pv_threshold_kw)
-
-
 def _text(state: _StateLike | None) -> str | None:
     if state is None:
         return None
@@ -66,44 +41,13 @@ def _text(state: _StateLike | None) -> str | None:
     return None if value in UNREADABLE else value
 
 
-def kilowatts(state: _StateLike | None) -> float | None:
-    value = _text(state)
-    if value is None or state is None:
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    if not math.isfinite(number):
-        return None
-    unit = str(getattr(state, "attributes", {}).get("unit_of_measurement", "kW")).lower()
-    return number / 1000.0 if unit == "w" else number
-
-
-def read_heat_load(
-    inputs: HeatLoadInputs | None,
-    sun: _StateLike | None,
-    pv: _StateLike | None,
-    blind: _StateLike | None,
-) -> HeatLoad:
-    """Return the room's heat load from the states of its three inputs."""
-    if inputs is None:
+def read_heat_load(entity_id: str | None, state: _StateLike | None) -> HeatLoad:
+    """Return the room's heat load from the state of its Sun on window entity."""
+    entity_id = (entity_id or "").strip()
+    if not entity_id:
         return NO_HEAT_LOAD
-    sun_state = _text(sun)
-    pv_kw = kilowatts(pv)
-    blind_state = _text(blind)
-    published = {
-        "sun": sun_state,
-        "pv_kw": None if pv_kw is None else round(pv_kw, 2),
-        "blind": blind_state,
-        "pv_threshold_kw": inputs.pv_threshold_kw,
-    }
-    if sun_state is None or pv_kw is None or blind_state is None:
-        return HeatLoad(active=False, inputs=published, note=None)
-    active = (
-        sun_state == SUN_ABOVE_HORIZON
-        and pv_kw >= inputs.pv_threshold_kw
-        and blind_state != BLIND_CLOSED
-    )
-    note = f"sun on the window, PV {pv_kw:.2f} kW, blind {blind_state}" if active else None
+    value = _text(state)
+    active = value == STATE_ON
+    published = {"sun_on_window": entity_id, "state": value}
+    note = f"sun on the window ({entity_id})" if active else None
     return HeatLoad(active=active, inputs=published, note=note)

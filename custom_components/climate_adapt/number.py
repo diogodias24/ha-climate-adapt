@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import DEGREE, UnitOfPower, UnitOfTemperature, UnitOfTime
+from homeassistant.const import DEGREE, UnitOfTemperature, UnitOfTime
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .comfort import (
@@ -41,9 +41,6 @@ from .night_coast import (
     DUSK_GAP_MAX,
     DUSK_GAP_MIN,
     DUSK_GAP_STEP,
-    DUSK_PV_MAX,
-    DUSK_PV_MIN,
-    DUSK_PV_STEP,
     FORECAST_HOURS_MAX,
     FORECAST_HOURS_MIN,
     FORECAST_HOURS_STEP,
@@ -105,15 +102,6 @@ DUSK_COAST_NUMBERS = (
         DUSK_ELEVATION_STEP,
         DEGREE,
         "mdi:weather-sunset-down",
-        "dusk_coast",
-    ),
-    _NightCoastSpec(
-        "pv",
-        DUSK_PV_MIN,
-        DUSK_PV_MAX,
-        DUSK_PV_STEP,
-        UnitOfPower.KILO_WATT,
-        "mdi:solar-power",
         "dusk_coast",
     ),
     _NightCoastSpec(

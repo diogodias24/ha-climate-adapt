@@ -11,7 +11,7 @@ text says what each one does.
 | Mode | Auto mode (ON): the comfort temperature follows the outdoor running mean. Hybrid mode (OFF): the comfort temperature is the target you set. |
 | Keep Climate On | When on, the automation never turns the AC off on its own; it only adjusts the temperature. Exception: while night or dusk coast applies, a unit left in cool, dry or fan is turned off. |
 | Dry Mode | When on, the automation switches the AC to dry mode instead of overcooling when the heat index is in-band but RH is at or above 65%. Exits back to cool below 60% RH. |
-| Dusk Coast | When on, night coast also starts in the afternoon or evening, before sunset, once the sun is low or weak and the outside is cooler than the room. Off: night coast starts at sunset only. |
+| Dusk Coast | When on, night coast also starts in the afternoon or evening, before sunset, once the setting sun is low and the outside is cooler than the room. Off: night coast starts at sunset only. |
 | Coast Fan Step | When on, a coast that finds the unit cooling or drying runs the fan only for the Coast Fan Minutes and then turns the unit off, and a coast never starts the fan from off again in the same coast. Off: the unit goes from cool straight to off and stays off. Default on. |
 | Night Coast | When on, the automation does not cool or dry on a night that is forecast to get colder than the comfort band, as long as the room temperature is under the ceiling. Fan and heat are unaffected. |
 | Fresh Air Pause | When on, the unit is not restarted for a while after the fresh-air scene is activated, and a unit this integration is running is switched off once. A manual off is never fought. |
@@ -25,8 +25,7 @@ text says what each one does.
 | Night Coast Ceiling | Room temperature at or above which night coast stands down and the normal ladder cools. |
 | Night Coast Forecast Hours | How many hours ahead the hourly forecast minimum is read for night coast. |
 | Night Coast Margin | Night coast applies only when the forecast minimum is this many degrees below the comfort band's low edge. 0 means any value below the edge. |
-| Dusk Coast Sun Elevation | Dusk starts, in the afternoon, once the sun is lower than this many degrees (or PV is under the PV limit) and the outside is cooler than the room by the outside gap. |
-| Dusk Coast PV | Dusk starts, in the afternoon, once the house PV power is under this many kilowatts (or the sun is under the elevation limit) and the outside is cooler than the room by the outside gap. |
+| Dusk Coast Sun Elevation | Dusk starts, in the afternoon, once the setting sun is lower than this many degrees and the outside is cooler than the room by the outside gap. 0-30, default 10. Once dusk holds, it stays until the sun is 3 degrees higher than this. |
 | Dusk Coast Outside Gap | Dusk coast, and the outside-temperature stand-in when there is no forecast, need the outside to be at least this many kelvin cooler than the room. |
 | Coast Fan Minutes | How long a coasting room runs the fan only, after the unit was cooling or drying, before the unit is turned off for the rest of the coast. 5-60, default 20. The unit is checked at each adaptation tick, so the fan can run up to one interval longer. |
 | Heat Dead-Zone | Heating starts only when the room is more than this many kelvin below the comfort band's low edge. Default 0.4; the supported range is 0.3-0.5. 0 heats as soon as the room is under the edge. It does not apply while night coast is in its window (night or dusk with a forecast colder than the band): heat then starts under the edge, and the empty-room widening does not apply to heat either. Cooling is not affected. |
@@ -56,7 +55,7 @@ text says what each one does.
 | Button Activity | The last button pressed, with the values the action returned. |
 | Recommended Temperature | The comfort temperature the comfort model is working around right now. |
 | Effective Target | The setpoint the comfort model publishes for this room: the temperature it sends when it heats or cools, otherwise the comfort temperature. |
-| Comfort | What the comfort model decided for this room (off, heat, cool, fan or dry), with the comfort temperature, the band around it, the outside running mean and the reason. When the room is switched off in the integration this is a shadow decision and nothing is sent. |
+| Comfort | What the comfort model decided for this room (off, heat, cool, fan or dry), with the comfort temperature, the band around it, the outside running mean and the reason. When the room is switched off in the integration this is a shadow decision and nothing is sent. See the attributes below. |
 | Last Command | The last command the automation sent to the AC, with the time it was sent and the recent command history. |
 
 ## Binary sensors
@@ -64,3 +63,12 @@ text says what each one does.
 | Entity | What it does |
 | --- | --- |
 | Input Stale | On when the control loop is not running because its temperature input is stale, unavailable or not numeric. While this is on, no decision is being made and no command is being sent for this room. |
+
+## Comfort sensor attributes (selection)
+
+| Attribute | What it holds |
+| --- | --- |
+| `comfort_offset` | `base_comfort_temperature` (before the offset), `requested` (the Comfort offset number), `applied` (the shift actually used) and `not_applied` (`none`, `clamped` or `coast`). |
+| `heat_load` | `true` while the room is under sun load. |
+| `heat_load_inputs` | `sun_on_window` (the entity id) and `state` (`on`, `off`, or `null` when unreadable); `null` when the room has no Sun on window entity. |
+| `night_coast` | Night and dusk coast: `active`, `night`, `dusk`, `dusk_enabled`, `sun_elevation` and `outside_gap` (what dusk read), `dusk_sun_elevation` and `dusk_outside_gap` (the settings), the forecast (`forecast_min`, `forecast_source`, `forecast_hours`, `forecast_age_min`, ...), `ceiling`, `margin` and the coast fan step. |

@@ -43,7 +43,7 @@ from .comfort_helpers import prepare_live, register_climate, seed_running_mean
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-SCENE = "scene.open_blinds_morning"
+SCENE = "scene.morning_air_out"
 PREFIX = DOMAIN.lower()
 MORNING = datetime(2031, 11, 12, 8, 0, tzinfo=UTC)
 NOON = datetime(2031, 11, 12, 12, 0, tzinfo=UTC)

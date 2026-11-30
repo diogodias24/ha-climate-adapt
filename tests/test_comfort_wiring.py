@@ -559,12 +559,10 @@ class TestComfortEntity:
         assert "has reached the comfort ceiling 25.5 C" in attrs["reason"]
         assert "cooling starts over 24.8" in attrs["reason"]
         assert attrs["heat_load"] is False
-        # The Office has its window's inputs, none readable here: no sun load.
+        # The Office has its Sun on window input, unreadable here: no sun load.
         assert attrs["heat_load_inputs"] == {
-            "sun": None,
-            "pv_kw": None,
-            "blind": None,
-            "pv_threshold_kw": 1.0,
+            "sun_on_window": "binary_sensor.office_sun_on_window",
+            "state": None,
         }
         assert attrs["shadow"] is True
         assert attrs["inputs_ok"] is True

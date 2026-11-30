@@ -50,8 +50,6 @@ from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_ENABLE_MOTION,
     CONF_FRESH_AIR_SCENE,
-    CONF_HEAT_LOAD_BLIND,
-    CONF_HEAT_LOAD_PV_THRESHOLD,
     CONF_HEAT_STALE_MINUTES,
     CONF_HUMIDITY_SENSOR,
     CONF_MANUAL_COOLDOWN,
@@ -63,12 +61,11 @@ from .const import (
     CONF_OUTSIDE_HUMIDITY_SENSOR,
     CONF_OUTSIDE_STALE_MINUTES,
     CONF_OUTSIDE_TEMP_SENSOR,
-    CONF_PV_POWER_SENSOR,
     CONF_SENSOR_STALE_MINUTES,
+    CONF_SUN_ON_WINDOW,
     CONF_TEMP_SENSOR,
     CONF_WEATHER_ENTITY,
     DEFAULT_ADAPTATION_INTERVAL,
-    DEFAULT_HEAT_LOAD_PV_THRESHOLD_KW,
     DEFAULT_HEAT_STALE_MINUTES,
     DEFAULT_HVAC_MODE,
     DEFAULT_MANUAL_COOLDOWN_MINUTES,
@@ -162,13 +159,7 @@ from .fresh_air import (
     morning_comfort_temperature,
     parse_clock,
 )
-from .heat_load import (
-    NO_HEAT_LOAD,
-    HeatLoad,
-    heat_load_inputs,
-    kilowatts,
-    read_heat_load,
-)
+from .heat_load import NO_HEAT_LOAD, HeatLoad, read_heat_load
 from .night_coast import (
     CEILING_MAX,
     CEILING_MIN,
@@ -182,7 +173,6 @@ from .night_coast import (
     DEFAULT_DUSK_ELEVATION,
     DEFAULT_DUSK_ENABLED,
     DEFAULT_DUSK_GAP,
-    DEFAULT_DUSK_PV,
     DEFAULT_ENABLED,
     DEFAULT_FORECAST_HOURS,
     DEFAULT_MARGIN,
@@ -190,8 +180,6 @@ from .night_coast import (
     DUSK_ELEVATION_MIN,
     DUSK_GAP_MAX,
     DUSK_GAP_MIN,
-    DUSK_PV_MAX,
-    DUSK_PV_MIN,
     FORECAST_HOURS_MAX,
     FORECAST_HOURS_MIN,
     MARGIN_MAX,
@@ -377,18 +365,8 @@ OPTION_SPECS: tuple[OptionSpec, ...] = (
         key=CONF_WEATHER_ENTITY,
     ),
     OptionSpec(
-        attr="pv_power_sensor",
-        key=CONF_PV_POWER_SENSOR,
-    ),
-    OptionSpec(
-        attr="heat_load_blind",
-        key=CONF_HEAT_LOAD_BLIND,
-    ),
-    OptionSpec(
-        attr="heat_load_pv_threshold",
-        key=CONF_HEAT_LOAD_PV_THRESHOLD,
-        default=DEFAULT_HEAT_LOAD_PV_THRESHOLD_KW,
-        coerce=float,
+        attr="sun_on_window_entity",
+        key=CONF_SUN_ON_WINDOW,
     ),
 )
 
@@ -558,9 +536,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.morning_window_start: str = self._resolve_option("morning_window_start")
         self.morning_window_end: str = self._resolve_option("morning_window_end")
         self.weather_entity: str | None = self._resolve_option("weather_entity")
-        self.pv_power_sensor: str | None = self._resolve_option("pv_power_sensor")
-        self.heat_load_blind: str | None = self._resolve_option("heat_load_blind")
-        self.heat_load_pv_threshold: float = self._resolve_option("heat_load_pv_threshold")
+        self.sun_on_window_entity: str | None = self._resolve_option("sun_on_window_entity")
 
         super().__init__(
             hass,
@@ -587,7 +563,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.night_coast_margin = DEFAULT_MARGIN
         self.dusk_coast_enabled = DEFAULT_DUSK_ENABLED
         self.dusk_coast_sun_elevation = DEFAULT_DUSK_ELEVATION
-        self.dusk_coast_pv = DEFAULT_DUSK_PV
         self.dusk_coast_outside_gap = DEFAULT_DUSK_GAP
         self.coast_fan_step = DEFAULT_COAST_FAN_STEP
         self.coast_fan_minutes = DEFAULT_COAST_FAN_MINUTES
@@ -1037,12 +1012,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 DEFAULT_DUSK_ELEVATION,
             )
         )
-        self.dusk_coast_pv = round(
-            clamp_setting(
-                stored.get("dusk_coast_pv"), DUSK_PV_MIN, DUSK_PV_MAX, DEFAULT_DUSK_PV
-            ),
-            1,
-        )
         self.dusk_coast_outside_gap = round(
             clamp_setting(
                 stored.get("dusk_coast_outside_gap"),
@@ -1312,7 +1281,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "night_coast_margin": self.night_coast_margin,
                 "dusk_coast_enabled": self.dusk_coast_enabled,
                 "dusk_coast_sun_elevation": self.dusk_coast_sun_elevation,
-                "dusk_coast_pv": self.dusk_coast_pv,
                 "dusk_coast_outside_gap": self.dusk_coast_outside_gap,
                 "coast_fan_step": self.coast_fan_step,
                 "coast_fan_minutes": self.coast_fan_minutes,
@@ -3242,7 +3210,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """Return whether the AC is known to be on.
 
         `unavailable` and `unknown` count as not running: with no delivery
-        feedback from the IR bridge, a command issued blind to a unit we
+        feedback from the IR bridge, a command issued unseen to a unit we
         cannot see is exactly the thing we must not do when that command
         would start it.
         """
@@ -3609,13 +3577,11 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             DuskSettings(
                 self.dusk_coast_enabled,
                 self.dusk_coast_sun_elevation,
-                self.dusk_coast_pv,
                 self.dusk_coast_outside_gap,
             ),
             sun_state=None if sun is None else sun.state,
             rising=attributes.get("rising"),
             elevation=None if elevation is None else float(elevation),
-            pv_kw=kilowatts(self._state_of(self.pv_power_sensor)),
             room=room,
             outside=outside,
             was_active=self._dusk_active,
@@ -3645,10 +3611,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "dusk": bool(reading and reading.dusk),
             "dusk_enabled": self.dusk_coast_enabled,
             "sun_elevation": _rounded(None if dusk is None else dusk.elevation, 1),
-            "pv_kw": _rounded(None if dusk is None else dusk.pv_kw, 2),
             "outside_gap": _rounded(None if dusk is None else dusk.gap, 1),
             "dusk_sun_elevation": self.dusk_coast_sun_elevation,
-            "dusk_pv": self.dusk_coast_pv,
             "dusk_outside_gap": self.dusk_coast_outside_gap,
             "forecast_min": None if reading is None else reading.forecast_min,
             "forecast_source": SOURCE_NONE if reading is None else reading.forecast_source,
@@ -3730,19 +3694,11 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
     def _read_heat_load(self) -> HeatLoad:
         """Sun load on this room, read off the states of its inputs.
 
-        Read-only: nothing here writes to HA or to the entry. A room without
-        both a PV sensor and a blind set, or any input unreadable, has no sun
-        load.
+        Read-only: nothing here writes to HA or to the entry. A room without a
+        Sun on window entity, or with one that is not `on`, has no sun load.
         """
-        inputs = heat_load_inputs(
-            self.pv_power_sensor, self.heat_load_blind, self.heat_load_pv_threshold
-        )
-        if inputs is None:
-            return NO_HEAT_LOAD
-        states = self.hass.states
-        return read_heat_load(
-            inputs, states.get(inputs.sun), states.get(inputs.pv), states.get(inputs.blind)
-        )
+        entity_id = self.sun_on_window_entity
+        return read_heat_load(entity_id, self._state_of(entity_id))
 
     def _outcome(
         self,
@@ -4802,7 +4758,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "night_coast_margin": self.night_coast_margin,
                 "dusk_coast_enabled": self.dusk_coast_enabled,
                 "dusk_coast_sun_elevation": self.dusk_coast_sun_elevation,
-                "dusk_coast_pv": self.dusk_coast_pv,
                 "dusk_coast_outside_gap": self.dusk_coast_outside_gap,
                 "coast_fan_step": self.coast_fan_step,
                 "coast_fan_minutes": self.coast_fan_minutes,

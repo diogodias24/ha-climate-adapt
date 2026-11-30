@@ -56,20 +56,14 @@ DUSK_ELEVATION_MAX = 30.0
 DUSK_ELEVATION_STEP = 1.0
 DEFAULT_DUSK_ELEVATION = 10.0
 
-DUSK_PV_MIN = 0.0
-DUSK_PV_MAX = 5.0
-DUSK_PV_STEP = 0.1
-DEFAULT_DUSK_PV = 1.0
-
 DUSK_GAP_MIN = 0.0
 DUSK_GAP_MAX = 10.0
 DUSK_GAP_STEP = 0.5
 DEFAULT_DUSK_GAP = 2.0
 
 # Hysteresis: once dusk holds it stays while the entry tests, loosened by these,
-# still pass, so a cloud edge across the PV threshold does not flip the unit.
+# still pass, so a room hovering at the gap does not flip the unit.
 DUSK_EXIT_ELEVATION_C = 3.0
-DUSK_EXIT_PV_KW = 0.5
 DUSK_EXIT_GAP_RELAX_K = 1.0
 
 SOURCE_FORECAST = "forecast"
@@ -211,7 +205,6 @@ def forecast_stand_in(
 class DuskSettings:
     enabled: bool
     elevation: float
-    pv_kw: float
     gap: float
 
 
@@ -221,7 +214,6 @@ class DuskReading:
 
     holds: bool
     elevation: float | None
-    pv_kw: float | None
     gap: float | None
 
     @property
@@ -231,8 +223,6 @@ class DuskReading:
         parts = []
         if self.elevation is not None:
             parts.append(f"sun {self.elevation:.1f} deg")
-        if self.pv_kw is not None:
-            parts.append(f"PV {self.pv_kw:.1f} kW")
         parts.append(f"outside {self.gap:.1f} K cooler")
         return ", ".join(parts)
 
@@ -243,30 +233,27 @@ def read_dusk(
     sun_state: str | None,
     rising: object,
     elevation: float | None,
-    pv_kw: float | None,
     room: float,
     outside: float | None,
     was_active: bool,
 ) -> DuskReading:
-    """Whether dusk holds: afternoon sun that is low or weak, with the outside cooler than the room.
+    """Whether dusk holds: a setting sun under the elevation, with the outside cooler than the room.
 
-    Entering uses the settings as they are; once active, the elevation and PV tests are
-    loosened by DUSK_EXIT_ELEVATION_C / DUSK_EXIT_PV_KW and the gap by DUSK_EXIT_GAP_RELAX_K.
-    A reading that is missing counts as false, and a missing ``rising`` is not dusk.
+    Entering uses the settings as they are; once active, the elevation test is loosened by
+    DUSK_EXIT_ELEVATION_C and the gap by DUSK_EXIT_GAP_RELAX_K. A reading that is missing
+    counts as false, and a missing ``rising`` is not dusk.
     """
     gap = None if outside is None else room - outside
-    reading = DuskReading(False, elevation, pv_kw, gap)
+    reading = DuskReading(False, elevation, gap)
     if not settings.enabled or gap is None:
         return reading
     if str(sun_state).strip().lower() != SUN_ABOVE_HORIZON or rising is not False:
         return reading
     extra_elevation = DUSK_EXIT_ELEVATION_C if was_active else 0.0
-    extra_pv = DUSK_EXIT_PV_KW if was_active else 0.0
     needed_gap = max(settings.gap - DUSK_EXIT_GAP_RELAX_K, 0.0) if was_active else settings.gap
     low_sun = elevation is not None and elevation < settings.elevation + extra_elevation
-    weak_pv = pv_kw is not None and pv_kw < settings.pv_kw + extra_pv
-    holds = (low_sun or weak_pv) and gap >= needed_gap - 1e-9
-    return DuskReading(holds, elevation, pv_kw, gap)
+    holds = low_sun and gap >= needed_gap - 1e-9
+    return DuskReading(holds, elevation, gap)
 
 
 def skipped_reason(gauge: str | None, room: float) -> str:
