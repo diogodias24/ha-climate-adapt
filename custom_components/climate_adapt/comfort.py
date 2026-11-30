@@ -43,6 +43,16 @@ HEAT_DEAD_ZONE_MIN_C = 0.0
 HEAT_DEAD_ZONE_MAX_C = 1.0
 HEAT_DEAD_ZONE_STEP_C = 0.1
 DEFAULT_HEAT_DEAD_ZONE_C = 0.4
+# Comfort offset: a signed shift of Tc asked for from outside (an automation),
+# positive warmer, negative cooler. Kept in memory only, so a restart or a reload
+# is 0; never applied in a night or dusk coast window.
+COMFORT_OFFSET_MIN_C = -3.0
+COMFORT_OFFSET_MAX_C = 3.0
+COMFORT_OFFSET_STEP_C = 0.5
+# Why a shift was not (fully) applied.
+OFFSET_NONE = "none"
+OFFSET_CLAMPED = "clamped"
+OFFSET_COAST = "coast"
 
 # --- Outdoor running mean ---------------------------------------------------
 
@@ -111,6 +121,36 @@ class Band:
     heat_start: float
     cool_start: float
     heat_dead_zone: float = 0.0
+
+
+@dataclass(frozen=True)
+class ComfortOffset:
+    """Tc after the comfort offset, and what was asked for, applied and why not."""
+
+    base_tc: float
+    tc: float
+    requested: float = 0.0
+    applied: float = 0.0
+    not_applied: str = OFFSET_NONE
+
+
+def apply_comfort_offset(tc: float, requested: float, *, coasting: bool) -> ComfortOffset:
+    """Shift Tc by `requested`, never past the comfort limits; not at all in coast.
+
+    The shift only ever moves Tc in its own direction and stops at the limit, so a
+    Hybrid target already outside 21.0..25.5 is not pulled to the limit the other way.
+    Zero returns Tc untouched.
+    """
+    if requested == 0.0:
+        return ComfortOffset(tc, tc)
+    if coasting:
+        return ComfortOffset(tc, tc, requested, 0.0, OFFSET_COAST)
+    wanted = tc + requested
+    shifted = (
+        max(tc, min(wanted, TC_MAX_C)) if requested > 0 else min(tc, max(wanted, TC_MIN_C))
+    )
+    why = OFFSET_NONE if shifted == wanted else OFFSET_CLAMPED
+    return ComfortOffset(tc, shifted, requested, shifted - tc, why)
 
 
 def comfort_band(

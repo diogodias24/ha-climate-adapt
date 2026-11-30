@@ -53,6 +53,8 @@ Hybrid is the "I know what I want" switch. It replaces only the comfort temperat
 
 ## The comfort band
 
+The Comfort offset number (default 0) shifts the comfort temperature by a signed amount before the band is built, so every edge below moves with it. It stops at 21.0-25.5 C, is not applied while night or dusk coast holds, and is 0 again after a restart or a reload. It lets an automation ask for a temporary warmer or cooler target (pre-heat, tariff, surplus energy...); ClimateAdapt still makes every decision, so a room already at the shifted target simply does not start.
+
 The band is asymmetric: from 2.0 below the comfort temperature to 1.5 above it. It is tighter on the warm side because rooms overshoot upward more readily than downward on typical units.
 
 Decisions use the real air temperature reported by the room sensor. The integration still publishes a "perceived" (feels-like) temperature sensor, but no decision reads it. Humidity is judged separately, so it cannot make a room look colder or warmer than it is.

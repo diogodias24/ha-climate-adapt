@@ -163,6 +163,9 @@
       "heat_dead_zone": {
         "name": "Heat Dead-Zone"
       },
+      "comfort_offset": {
+        "name": "Comfort offset"
+      },
       "fresh_air_minutes": {
         "name": "Fresh Air Pause"
       },

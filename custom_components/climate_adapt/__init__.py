@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.const import Platform
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import DOMAIN
@@ -27,6 +28,10 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
 ]
 
+# Before 2026.11.30.2 the comfort offset number had another unique_id, ending in
+# this; no other entity of the integration ever had a unique_id ending so.
+RETIRED_OFFSET_UNIQUE_ID_END = "_boost"
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Climate Adapt from a config entry."""
@@ -44,6 +49,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             cleaned.pop(stale_key)
     if cleaned is not None:
         hass.config_entries.async_update_entry(entry, options=cleaned)
+
+    # Before the platforms load, so the old number never shows up as an orphan.
+    async_remove_retired_offset_numbers(hass, entry)
 
     loop = asyncio.get_running_loop()
 
@@ -88,6 +96,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(update_listener))
 
     return True
+
+
+@callback
+def async_remove_retired_offset_numbers(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Remove this entry's registry entries left by the comfort offset's old unique_id.
+
+    Only number entries of this integration and this config entry are touched. A
+    second run finds nothing. Returns how many were removed.
+    """
+    registry = er.async_get(hass)
+    prefix = f"{entry.entry_id}_"
+    retired = [
+        reg_entry.entity_id
+        for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if reg_entry.domain == Platform.NUMBER
+        and reg_entry.platform == DOMAIN
+        and reg_entry.unique_id.startswith(prefix)
+        and reg_entry.unique_id.endswith(RETIRED_OFFSET_UNIQUE_ID_END)
+    ]
+    for entity_id in retired:
+        registry.async_remove(entity_id)
+    return len(retired)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -24,6 +24,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .comfort import (
+    COMFORT_OFFSET_MAX_C,
+    COMFORT_OFFSET_MIN_C,
+    COMFORT_OFFSET_STEP_C,
     DEFAULT_HEAT_DEAD_ZONE_C,
     HEAT_DEAD_ZONE_MAX_C,
     HEAT_DEAD_ZONE_MIN_C,
@@ -32,9 +35,11 @@ from .comfort import (
     HUMIDITY_NORMAL,
     HUMIDITY_UNKNOWN,
     Band,
+    ComfortOffset,
     HumidityState,
     OutsideDailyMeans,
     RunningMean,
+    apply_comfort_offset,
     comfort_band,
     comfort_temperature,
     dew_point,
@@ -592,6 +597,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # Heat starts only this many K under the band's low edge. Per
         # room, stored like the night coast settings; read at the next evaluation.
         self.heat_dead_zone = DEFAULT_HEAT_DEAD_ZONE_C
+        # Signed shift of Tc in K asked for by an outside automation. Memory only:
+        # never stored, so a restart or a reload is 0 (pure ClimateAdapt).
+        self.comfort_offset = 0.0
         # After the user opens the room to fresh air the unit is not
         # restarted for `fresh_air_minutes`. The end is stored, so a restart
         # inside the pause does not forget it. Morning cooling is off by default.
@@ -1136,6 +1144,20 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             min(HEAT_DEAD_ZONE_MAX_C, max(HEAT_DEAD_ZONE_MIN_C, float(value))), 1
         )
         await self.async_save()
+        self.data = self.build_state()
+        self.async_update_listeners()
+
+    async def async_set_comfort_offset(self, value: float) -> None:
+        """Change the comfort offset. Republishes; not saved, not a manual change, sends nothing.
+
+        Clamped into range and snapped to the step; a value that is not a number is 0.
+        Read at the next scheduled evaluation, like the heat dead-zone.
+        """
+        value = float(value)
+        if not math.isfinite(value):
+            value = 0.0
+        value = min(COMFORT_OFFSET_MAX_C, max(COMFORT_OFFSET_MIN_C, value))
+        self.comfort_offset = round(value / COMFORT_OFFSET_STEP_C) * COMFORT_OFFSET_STEP_C + 0.0
         self.data = self.build_state()
         self.async_update_listeners()
 
@@ -3390,13 +3412,35 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
 
     def _comfort_band(self, now: datetime) -> tuple[RunningMean, Band]:
         """Return the outside running mean and the comfort band built on it."""
+        mean, band, _ = self._offset_band(now)
+        return mean, band
+
+    def _offset_band(
+        self, now: datetime, coasting: bool | None = None
+    ) -> tuple[RunningMean, Band, ComfortOffset]:
+        """Return the running mean, the band and the comfort offset that moved its Tc.
+
+        The offset shifts Tc after the morning cooling start, so every edge moves
+        with it. `coasting` is the tick's own night or dusk reading; a caller
+        without one gets the sun now and the last dusk reading, which moves nothing.
+        """
         mean = self._daily_means.running_mean(dt_util.as_local(now))
         hybrid = self.target_temp if self.mode == MODE_HYBRID else None
         idle = self._occupancy(now).idle
         tc = comfort_temperature(mean.value, hybrid)
         if self.morning_cooling_active(now):
             tc = morning_comfort_temperature(tc, self.morning_cool_start)
-        return mean, comfort_band(tc, idle, self.heat_dead_zone)
+        if coasting is None:
+            coasting = self._coast_window_now()
+        offset = apply_comfort_offset(tc, self.comfort_offset, coasting=coasting)
+        return mean, comfort_band(offset.tc, idle, self.heat_dead_zone), offset
+
+    def _coast_window_now(self) -> bool:
+        """Night or dusk as the next tick would read it, without moving the dusk memory."""
+        if not self.night_coast_enabled:
+            return False
+        sun = self.hass.states.get(SUN_ENTITY)
+        return is_night(sun.state if sun is not None else None) or self._dusk_active
 
     def _occupancy(self, now: datetime) -> Occupancy:
         """Read the room's motion sensor as occupied or empty."""
@@ -3773,14 +3817,20 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         else refuses to evaluate on one and publishes `inputs_ok: false`.
         `acts` is True only for the evaluation `make_decision` dispatches.
         """
-        mean, band = self._comfort_band(now)
         room = self.temperature if self.perceived_temp_valid else None
         outside = self.usable_outside_temp()
         if room is None or (self.input_stale and not allow_stale):
+            mean, band, offset = self._offset_band(now)
             self._publish_comfort(
-                None, band, mean, room=room, outside=outside, shadow=shadow
+                None, band, mean, room=room, outside=outside, shadow=shadow, offset=offset
             )
             return None
+
+        # Coast is read first: a night or dusk window holds the comfort offset back.
+        coast = self._coast_inputs(now, room, outside)
+        mean, band, offset = self._offset_band(
+            now, coasting=coast is not None and (coast.night or coast.dusk)
+        )
 
         outside_rh = self.usable_outside_humidity()
         outside_dew = (
@@ -3795,7 +3845,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             now, climate_state.state, shadow=shadow, arrival=arrival
         )
         heat_load = self._read_heat_load()
-        coast = self._coast_inputs(now, room, outside)
         # The band the ladder judges heat on, so the comfort view and the offers agree.
         band = heat_band(band, coast)
         inp = DecisionInputs(
@@ -3837,7 +3886,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._outcome(decision, inp, unit_mode, shadow=shadow, acts=acts),
         )
         self._publish_comfort(
-            evaluation, band, mean, room=room, outside=outside, shadow=shadow
+            evaluation, band, mean, room=room, outside=outside, shadow=shadow, offset=offset
         )
         return evaluation
 
@@ -3901,6 +3950,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         room: float | None,
         outside: float | None,
         shadow: bool,
+        offset: ComfortOffset,
     ) -> None:
         """Build the snapshot the comfort sensor shows."""
         decision = evaluation.decision if evaluation else None
@@ -3943,6 +3993,12 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "heat_starts_below": round(band.heat_start, 2),
             "heat_dead_zone": self.heat_dead_zone,
             "cool_starts_above": round(band.cool_start, 2),
+            "comfort_offset": {
+                "base_comfort_temperature": round(offset.base_tc, 2),
+                "requested": offset.requested,
+                "applied": round(offset.applied, 2),
+                "not_applied": offset.not_applied,
+            },
             "room_temperature": room,
             "outside_running_mean": round(mean.value, 2),
             "running_mean_source": mean.source,
@@ -4752,6 +4808,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
+                "comfort_offset": self.comfort_offset,
                 "fresh_air": self._fresh_air_view(now),
                 "morning_cooling": self._morning_view(now),
                 "target_step": self.get_target_step(),

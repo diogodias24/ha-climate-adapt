@@ -11,6 +11,9 @@ from homeassistant.const import DEGREE, UnitOfPower, UnitOfTemperature, UnitOfTi
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .comfort import (
+    COMFORT_OFFSET_MAX_C,
+    COMFORT_OFFSET_MIN_C,
+    COMFORT_OFFSET_STEP_C,
     HEAT_DEAD_ZONE_MAX_C,
     HEAT_DEAD_ZONE_MIN_C,
     HEAT_DEAD_ZONE_STEP_C,
@@ -153,6 +156,7 @@ async def async_setup_entry(
                 for spec in (*NIGHT_COAST_NUMBERS, *DUSK_COAST_NUMBERS, *COAST_FAN_NUMBERS)
             ),
             ClimateAdaptHeatDeadZone(coordinator, entry),
+            ClimateAdaptComfortOffset(coordinator, entry),
             ClimateAdaptFreshAirMinutes(coordinator, entry),
             ClimateAdaptMorningCoolStart(coordinator, entry),
         ]
@@ -279,6 +283,38 @@ class ClimateAdaptHeatDeadZone(CoordinatorEntity[ClimateAdaptCoordinator], Numbe
     async def async_set_native_value(self, value: float) -> None:
         """Store the value, clamped into range; nothing is sent."""
         await self.coordinator.async_set_heat_dead_zone(value)
+
+
+class ClimateAdaptComfortOffset(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
+    """Signed shift of the comfort temperature asked for by an automation; 0 after a restart."""
+
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = COMFORT_OFFSET_MIN_C
+    _attr_native_max_value = COMFORT_OFFSET_MAX_C
+    _attr_native_step = COMFORT_OFFSET_STEP_C
+    _attr_native_unit_of_measurement = UnitOfTemperature.KELVIN
+    _attr_icon = "mdi:plus-minus-variant"
+    _attr_translation_key = "comfort_offset"
+
+    def __init__(
+        self,
+        coordinator: ClimateAdaptCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_comfort_offset"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def native_value(self) -> float:
+        """Return the current value."""
+        return float(self.coordinator.comfort_offset)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Store the value in memory; not a manual change, nothing is sent."""
+        await self.coordinator.async_set_comfort_offset(value)
 
 
 class ClimateAdaptFreshAirMinutes(

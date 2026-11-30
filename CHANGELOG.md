@@ -5,6 +5,20 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.11.30.2 - 2026-11-30
+
+### Added
+
+- Comfort offset number per room (-3.0 to +3.0 K, step 0.5, default 0). It lets an automation ask for a temporary warmer or cooler comfort target (pre-heat, tariff, surplus energy...): a signed shift of the comfort temperature, so every band edge moves with it. Positive heats more, negative cools more. It is applied after the morning cooling start, never takes the comfort temperature past 21.0-25.5 C, and is not applied while night or dusk coast holds. Setting it sends nothing and is not a manual change. It is kept in memory only, so a restart or a reload returns the room to 0. The Comfort sensor shows it in a `comfort_offset` attribute (`base_comfort_temperature`, `requested`, `applied`, `not_applied`), and diagnostics list it under `modes`.
+
+### Removed
+
+- The pre-release build 2026.11.30.1 had the same number under another name and a unique_id ending in `_boost`. Setup now removes those entity registry entries before the platforms load, so no orphan entity is left behind. Only this integration's number entries of the room's own config entry are touched, and a second setup finds nothing.
+
+## 2026.11.30.1 - 2026-11-30
+
+Pre-release build of the number above under an earlier name; replaced by 2026.11.30.2.
+
 ## 2026.11.29.1 - 2026-11-29
 
 ### Fixed
