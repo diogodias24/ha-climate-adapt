@@ -160,10 +160,11 @@ class TestOtherEntries:
 
     @pytest.mark.asyncio
     async def test_an_entry_already_at_1_2_is_not_touched(self, hass: HomeAssistant) -> None:
-        entry = _entry(minor=2)
+        # A 1.2 entry is never migrated again, whatever it holds.
+        entry = _entry({RETIRED_OPTION_KEYS[0]: "sensor.roof_power"}, minor=2)
         entry.add_to_hass(hass)
         assert await async_migrate_entry(hass, entry) is True
-        assert dict(entry.data) == BASE
+        assert dict(entry.data) == {**BASE, RETIRED_OPTION_KEYS[0]: "sensor.roof_power"}
         assert entry.minor_version == 2
 
     @pytest.mark.asyncio
