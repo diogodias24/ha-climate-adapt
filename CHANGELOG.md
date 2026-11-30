@@ -5,6 +5,13 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.11.29.1 - 2026-11-29
+
+### Fixed
+
+- Night and dusk coast no longer hold heating back. In a coast window (night or dusk, with the forecast colder than the comfort band's low edge) neither the heat dead-zone nor the empty-room widening applies, so heat starts as soon as the room is under the band's low edge, empty or not: a dip there does not recover on its own. An empty room on a cold night or at dusk therefore starts heat 1.0 K sooner than by day. By day, with Night Coast off, or without a forecast colder than the band, the dead-zone works as before.
+- A room under the band's low edge is never reported as coasting: no "Coasting" reason, and the coast fan step and ceiling latches are not set. The Comfort sensor's `heat_starts_below` and phone offers use the same heat start as the ladder.
+
 ## 2026.11.24.1 - 2026-11-24
 
 ### Changed

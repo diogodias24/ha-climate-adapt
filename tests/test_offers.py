@@ -227,6 +227,25 @@ class TestOfferSent:
         assert len(rig.offered) == 1
         assert "heat" in rig.offered[0]["message"]
 
+    @pytest.mark.parametrize(("sun", "offered"), [("below_horizon", 1), ("above_horizon", 0)])
+    @pytest.mark.asyncio
+    async def test_a_dip_inside_the_dead_zone_is_offered_heat_on_a_cold_night_only(
+        self, hass: HomeAssistant, mock_config_entry, sun: str, offered: int
+    ) -> None:
+        # Band low edge 22.0, dead-zone 0.4: 21.8 waits by day, and heats on a night
+        # colder than the band (here the outside reading stands in for the forecast).
+        rig = await _rig(hass, mock_config_entry, room="21.8")
+        rig.coordinator.outside_temp_sensor = OUTSIDE_TEMP
+        hass.states.async_set(OUTSIDE_TEMP, "5.0")
+        hass.states.async_set("sun.sun", sun)
+
+        await rig.tick()
+
+        assert len(rig.offered) == offered
+        if offered:
+            assert "heat" in rig.offered[0]["message"]
+        assert rig.climate_calls == []
+
     @pytest.mark.asyncio
     async def test_user_away_sends_nothing_and_queues_nothing(
         self, hass: HomeAssistant, mock_config_entry

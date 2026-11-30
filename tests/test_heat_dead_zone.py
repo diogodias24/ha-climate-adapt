@@ -154,7 +154,8 @@ class TestNothingElseMoves:
         assert _ladder(19.9, 0.4, idle=True).action == ACTION_HEAT
         assert "room is empty" in _ladder(20.2, 0.4, idle=True).reason
 
-    def test_night_coast_does_not_hold_heat_past_the_dead_zone(self) -> None:
+    def test_in_a_coast_window_the_dead_zone_does_not_delay_heat(self) -> None:
+        # A dip on a night forecast colder than the band does not recover on its own.
         coast = CoastInputs(
             night=True,
             forecast_min=9.0,
@@ -163,7 +164,8 @@ class TestNothingElseMoves:
             margin=0.0,
         )
         assert _ladder(20.5, 0.4, coast=coast).action == ACTION_HEAT
-        assert _ladder(20.8, 0.4, coast=coast).action == ACTION_OFF
+        assert _ladder(20.8, 0.4, coast=coast).action == ACTION_HEAT
+        assert _ladder(LOW, 0.4, coast=coast).action == ACTION_OFF
 
 
 @pytest.fixture

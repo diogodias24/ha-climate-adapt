@@ -131,6 +131,7 @@ from .decision import (
     DecisionState,
     decide,
     dwell_remaining,
+    heat_band,
     opposes_room,
 )
 from .direction_lock import OutsideTrend
@@ -3794,6 +3795,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             now, climate_state.state, shadow=shadow, arrival=arrival
         )
         heat_load = self._read_heat_load()
+        coast = self._coast_inputs(now, room, outside)
+        # The band the ladder judges heat on, so the comfort view and the offers agree.
+        band = heat_band(band, coast)
         inp = DecisionInputs(
             now=now,
             room_temp=room,
@@ -3816,7 +3820,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             commands_unit=not shadow,
             heat_load=heat_load.active,
             heat_load_note=heat_load.note,
-            coast=self._coast_inputs(now, room, outside),
+            coast=coast,
         )
         decision = self._apply_selector(decide(inp, state), state, inp)
         unit_mode = climate_state.state

@@ -28,7 +28,7 @@ from custom_components.climate_adapt.night_coast import (
     FORECAST_RETRY_MINUTES,
 )
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_motion
 from .external_entities import PV_POWER_SENSOR, WEATHER_ENTITY
 
 if TYPE_CHECKING:
@@ -217,6 +217,72 @@ class TestNightCoastThroughTheCoordinator:
             freezer.tick(timedelta(minutes=15))
         assert calls == []
         assert {r["kind"] for r in office.command_history} == {"skip_comfort_hold"}
+
+
+#: Just under the band's low edge, inside the default 0.4 K heat dead-zone.
+DIP = round(BAND_LOW - 0.2, 2)
+
+
+class TestHeatOnAColdNight:
+    """Coast never holds heat back: no dead-zone in a coast window, no coast under the band."""
+
+    @pytest.mark.asyncio
+    async def test_a_dip_inside_the_dead_zone_is_heated_at_night(
+        self, hass, office, calls
+    ) -> None:
+        await _tick(hass, office, room=DIP)
+        assert _sent(calls) == ["heat"]
+        assert office.comfort["action"] == "heat"
+        assert office.comfort["heat_starts_below"] == round(BAND_LOW, 2)
+        assert office.comfort["heat_dead_zone"] == 0.4
+        assert "Coasting" not in office.comfort["reason"]
+        view = office.comfort["night_coast"]
+        assert view["active"] is False
+        assert view["overridden"] is False
+        assert view["coast_fan_done"] is False
+
+    @pytest.mark.asyncio
+    async def test_the_same_dip_by_day_waits_out_the_dead_zone(
+        self, hass, office, calls
+    ) -> None:
+        hass.states.async_set(SUN, "above_horizon")
+        await _tick(hass, office, room=DIP)
+        assert calls == []
+        assert office.comfort["heat_starts_below"] == round(BAND_LOW - 0.4, 2)
+        assert "dead-zone" in office.comfort["reason"]
+
+    @pytest.mark.asyncio
+    async def test_the_same_dip_with_coast_switched_off_waits_out_the_dead_zone(
+        self, hass, office, calls
+    ) -> None:
+        office.night_coast_enabled = False
+        await _tick(hass, office, room=DIP)
+        assert calls == []
+        assert "dead-zone" in office.comfort["reason"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("sun", "heats"), [("below_horizon", True), ("above_horizon", False)])
+    async def test_an_empty_room_heats_at_the_low_edge_in_a_coast_window_only(
+        self, hass, office, calls, freezer, *, sun, heats
+    ) -> None:
+        office.enable_motion = True
+        office.motion_sensor = "binary_sensor.office_motion"
+        set_motion(hass, freezer, "off", office.motion_hold_minutes)
+        hass.states.async_set(SUN, sun)
+        await _tick(hass, office, room=DIP)
+        assert (_sent(calls) == ["heat"]) is heats
+        edge = BAND_LOW if heats else BAND_LOW - 1.0
+        assert office.comfort["heat_starts_below"] == round(edge, 2)
+        assert office.comfort["action"] == ("heat" if heats else "off")
+
+    @pytest.mark.asyncio
+    async def test_a_room_at_the_low_edge_coasts_and_is_not_heated(
+        self, hass, office, calls
+    ) -> None:
+        await _tick(hass, office, room=round(BAND_LOW, 2))
+        assert calls == []
+        assert office.comfort["reason"].startswith("Coasting: night")
+        assert office.comfort["night_coast"]["active"] is True
 
 
 class TestTheForecastRead:
