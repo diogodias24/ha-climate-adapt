@@ -171,7 +171,7 @@ class DecisionInputs:
     commands_unit: bool = True
     # Heat load on the room: sun on the window. A loaded room skips the
     # fan stage and cools at the trigger. ``heat_load_note`` is the plain sentence
-    # for the reason ("sun on the window, PV 2.1 kW").
+    # for the reason ("sun on the window (binary_sensor.office_sun_on_window)").
     heat_load: bool = False
     heat_load_note: str | None = None
     # None is night coast switched off: the ladder is exactly what it was without it.
@@ -411,7 +411,7 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
                 f"continuing to heat to {heat_setpoint:.1f} C (latched)."
             )
     elif coasting and coast is not None:
-        # The coast result never reads heat load (a hard PV threshold that wobbles at dusk):
+        # The coast result never reads heat load (an outside signal that can wobble at dusk):
         # cooling is off the table in the window, so "cool now, not fan first" has no meaning.
         step = coast.fan_step and inp.fan_offered
         fan_still_wanted = temp > tc + COOL_SETPOINT_ABOVE_TC and fan_keep_ok

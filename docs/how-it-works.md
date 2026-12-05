@@ -53,6 +53,8 @@ Hybrid is the "I know what I want" switch. It replaces only the comfort temperat
 
 ## The comfort band
 
+The Comfort offset number (default 0) shifts the comfort temperature by a signed amount before the band is built, so every edge below moves with it. It stops at 21.0-25.5 C, is not applied while night or dusk coast holds, and is 0 again after a restart or a reload. It lets an automation ask for a temporary warmer or cooler target (pre-heat, tariff, surplus energy...); ClimateAdapt still makes every decision, so a room already at the shifted target simply does not start.
+
 The band is asymmetric: from 2.0 below the comfort temperature to 1.5 above it. It is tighter on the warm side because rooms overshoot upward more readily than downward on typical units.
 
 Decisions use the real air temperature reported by the room sensor. The integration still publishes a "perceived" (feels-like) temperature sensor, but no decision reads it. Humidity is judged separately, so it cannot make a room look colder or warmer than it is.
@@ -120,7 +122,7 @@ Heat is first in the ladder and night coast never blocks it: in a coast window t
 
 ### Sun load
 
-If a room has a PV power sensor and a window blind set in its options, a room that is over the cooling start while the sun is above the horizon, PV power is at or above the sun-load PV threshold (default 1.0 kW, a proxy for direct sun) and the blind is not closed skips the fan stage and cools at once. Any missing, unavailable or unknown input means no sun load: the signal can only bring cooling forward, never hold it back. A room without both a PV sensor and a blind never has sun load.
+If a room has a Sun on window entity set in its options (a `binary_sensor` or `input_boolean`), a room that is over the cooling start while that entity is `on` skips the fan stage and cools at once. ClimateAdapt does not decide whether the sun is on the window; whatever sets the entity does (see [Inputs](../README.md#inputs)). `off`, a missing entity, `unavailable` or `unknown` means no sun load: the signal can only bring cooling forward, never hold it back. A room without the entity never has sun load. The Comfort sensor shows it as `heat_load` and `heat_load_inputs`.
 
 ### The HVAC Mode select
 
@@ -232,7 +234,7 @@ While it applies, a unit that is cooling or drying is not simply cut. It gets th
 
 If the room reaches the ceiling (at or above) while it would coast, the normal ladder takes over and cools until it normally exits cooling. That state is latched, so a room hovering at the ceiling cannot short-cycle the compressor.
 
-Dusk is the start of the coast before the sun is actually down. It holds when the sun is above the horizon and setting, the room's own outside is at least 2.0 cooler than the room, and either the sun elevation is under 10 degrees or PV power (from the room's PV power sensor, when one is set) is under 1.0 kW. Once dusk holds, it stays while looser tests pass (3 degrees more elevation, 0.5 kW more PV, 1.0 less gap), so a cloud edge across the PV threshold does not flip the unit.
+Dusk is the start of the coast before the sun is actually down. It holds when the sun is above the horizon and setting, the sun elevation is under 10 degrees, and the room's own outside is at least 2.0 cooler than the room (both settings are numbers per room). A missing elevation or outside reading means no dusk. Once dusk holds, it stays while looser tests pass (3 degrees more elevation, 1.0 less gap), so a room hovering at a limit does not flip the unit. Dusk reads nothing but the sun and the temperatures: a cloudy midday with a high sun is never dusk.
 
 The night coast latch, the fan step flag and the forecast cache are in memory only. A restart clears them.
 
@@ -363,7 +365,7 @@ The first command after setup waits until the configured outside sensors have re
 
 - It does not learn preferences. In Auto mode the comfort temperature comes from a general model for people on average; Hybrid is the way to override it.
 - The monthly fallback temperatures are one fixed table inside `comfort.py`, not configurable. They only matter until a full day of outside history exists.
-- The sun entity is fixed to `sun.sun`. The weather entity, the PV power sensor and the sun-load blind are per-room options, all optional: without a weather entity the outside temperature stands in for the forecast, without a PV sensor dusk goes by the sun elevation only, and a room without both a PV sensor and a blind has no sun load.
+- The sun entity is fixed to `sun.sun`. The weather entity and the Sun on window entity are per-room options, both optional: without a weather entity the outside temperature stands in for the forecast, and a room without a Sun on window entity has no sun load.
 - The band shape, the dwell, the confirmation count, the humidity thresholds, the fan proof times, the cooling floor and the frozen-sensor window are constants, not options.
 - The 23.5 cooling floor applies in Hybrid as well as Auto. A Hybrid target below about 22.7 will not produce cooling while the room is under 23.5; the fan still can run.
 - Temperatures are Celsius only.

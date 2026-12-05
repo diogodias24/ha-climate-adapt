@@ -27,8 +27,7 @@ What Home Assistant and your devices must provide. The short checklist is in the
 | Outside temperature / humidity sensor | Recommended | Numeric `sensor`s in °C and %. They feed the comfort temperature and the fan decision. Dusk coast needs the outside temperature, and night coast uses it in place of a forecast when there is none. Readings outside -20 to 55 °C or 0-100 %, readings that are implausible together, and readings older than the outdoor staleness limit (default 90 minutes) are ignored. |
 | Motion sensor | Optional | A `binary_sensor`, used only when **Enable motion** is on. `on` means someone is in the room. The room counts as empty only after the sensor has been `off` for the empty-room hold (default 20 minutes). Any other state, including `unavailable`, counts as occupied. |
 | Weather entity | Optional | A `weather` entity that answers `weather.get_forecasts` with `type: hourly`, with a `datetime` and a numeric `temperature` for each hour, and at least two hours inside the look-ahead window (default 8 hours). Only read while the **Night Coast** switch is on, which it is by default. Without a usable forecast, night coast falls back to the outside temperature, or does not apply. |
-| PV power sensor | Optional | A numeric `sensor`, in `W` or `kW`. Any other unit, including `MW` and a missing unit, is read as kW unchanged. The device class `power` is only a filter in the picker. |
-| Window blind | Optional | A `cover`, used only together with a PV power sensor. Only the state `closed` counts as closed; every other state counts as open. If the cover is `unavailable` or `unknown`, there is no sun load. |
+| Sun on window | Optional | A `binary_sensor` or `input_boolean`. Only `on` means sun load; `off`, `unavailable`, `unknown` and a missing entity mean none. ClimateAdapt does not check the sun itself for this, so the entity should already be off when the sun is down. |
 | Fresh-air scene | Optional | A `scene` that you activate yourself (a dashboard button, a window-sensor automation, a voice command). ClimateAdapt never runs it. It only notices the activation and then pauses the unit for the fresh-air pause (default 60 minutes). The scene can be empty. Needs the **Fresh Air Pause** switch on, which it is by default. |
 | Suppress entity | Optional | A `binary_sensor`, `input_boolean` or `switch`. While it is `on`, no offer is sent. `unavailable`, `unknown` and a missing entity count as off. |
 
@@ -36,7 +35,7 @@ What Home Assistant and your devices must provide. The short checklist is in the
 
 | Integration | Needed for | Notes |
 | --- | --- | --- |
-| Sun (`sun.sun`) | Night coast, dusk coast and sun load | Part of `default_config`. Reads the state and the `elevation` and `rising` attributes. Without it these rules do not apply. |
+| Sun (`sun.sun`) | Night coast and dusk coast | Part of `default_config`. Reads the state and the `elevation` and `rising` attributes. Without it these rules do not apply. |
 | Persistent notifications | The "sensor unavailable" notice | Built in. Raised when the room temperature sensor or the climate entity is missing or unreadable. |
 | Repairs | Stale or frozen room readings, unusable outside readings | Built in. These raise a Repairs issue, not a notification. |
 | Home Assistant Companion app (`notify.mobile_app_<phone>`) | Phone offers | Other notify services can be typed in but will not work: the Yes / No buttons, the answer event and the clear-notification message are Companion app features. |
@@ -46,4 +45,4 @@ Offers are only sent for a room whose **Enabled** switch is off (shadow mode). W
 
 ## What ClimateAdapt calls
 
-It calls `climate.set_temperature`, `climate.set_hvac_mode`, `climate.turn_off`, `climate.set_fan_mode`, `weather.get_forecasts`, `notify.<your phone>`, `persistent_notification.create` and `persistent_notification.dismiss`, and it creates Repairs issues. It never calls `climate.turn_on`, `scene.turn_on` or any `cover` service, so it never moves a blind and never runs a scene.
+It calls `climate.set_temperature`, `climate.set_hvac_mode`, `climate.turn_off`, `climate.set_fan_mode`, `weather.get_forecasts`, `notify.<your phone>`, `persistent_notification.create` and `persistent_notification.dismiss`, and it creates Repairs issues. It never calls `climate.turn_on`, `scene.turn_on` or any `cover` service, so it never moves a cover and never runs a scene.

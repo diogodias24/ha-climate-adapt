@@ -5,6 +5,32 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.11.30.2 - 2026-11-30
+
+### Breaking changes
+
+- **Dusk coast no longer reads a power sensor, and sun load needs the new Sun on window input.** ClimateAdapt now reads only temperature, humidity, the time and the sun's position. Anything else is decided in your own automations and passed in through the Comfort offset number and the Sun on window input (see Inputs in the README).
+- Removed: the PV power sensor, the sun-load window blind and the sun-load PV threshold options, and the Dusk Coast PV number (dusk no longer starts when solar PV power is low).
+- A room that had sun load through the removed options has none after the upgrade until a Sun on window entity is chosen under Configure. A room that went into dusk on low power with the sun still high now waits for the sun elevation.
+
+### Added
+
+- Sun on window option per room: a `binary_sensor` or `input_boolean` that is `on` while sun shines on the room's window. While it is on, the room skips the fan stage and cools at the cooling trigger, as sun load did before. `off`, unavailable, unknown or not set means no sun load. The Comfort sensor's `heat_load_inputs` attribute is now `{sun_on_window, state}`.
+- Comfort offset number per room (-3.0 to +3.0 K, step 0.5, default 0). It lets an automation ask for a temporary warmer or cooler comfort target (pre-heat, tariff, surplus energy...): a signed shift of the comfort temperature, so every band edge moves with it. Positive heats more, negative cools more. It is applied after the morning cooling start, never takes the comfort temperature past 21.0-25.5 C, and is not applied while night or dusk coast holds. Setting it sends nothing and is not a manual change. It is kept in memory only, so a restart or a reload returns the room to 0. The Comfort sensor shows it in a `comfort_offset` attribute (`base_comfort_temperature`, `requested`, `applied`, `not_applied`), and diagnostics list it under `modes`.
+
+### Changed
+
+- Dusk holds when the sun is above the horizon and setting, its elevation is under the Dusk Coast Sun Elevation (default 10 degrees), and the outside is cooler than the room by the Dusk Coast Outside Gap (default 2.0 K). Once it holds, it stays until the sun is 3 degrees higher or the gap is 1.0 K smaller. The dusk reason and the `night_coast` attribute no longer carry a power reading or limit.
+- The config entry moves to version 1.2. On the first load, the removed options are dropped from the entry's data and options and the log says so once (a warning naming them). Nothing has to be repaired; an entry without them is moved silently. A stored dusk power limit is ignored and dropped at the next save.
+
+### Removed
+
+- The pre-release build 2026.11.30.1 had the Comfort offset number under another name and a unique_id ending in `_boost`, and the dusk power-limit number is gone. Setup now removes the registry entries of both before the platforms load, so no orphan entity is left behind. Only this integration's number entries of the room's own config entry are touched, and a second setup finds nothing.
+
+## 2026.11.30.1 - 2026-11-30
+
+Pre-release build of the number above under an earlier name; replaced by 2026.11.30.2.
+
 ## 2026.11.29.1 - 2026-11-29
 
 ### Fixed

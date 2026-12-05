@@ -351,10 +351,10 @@ class TestUnderSunLoad:
             ROOM,
             state=_off_after(ACTION_COOL),
             heat_load=True,
-            heat_load_note="sun on the window, PV 3.4 kW, blind open",
+            heat_load_note="sun on the window (binary_sensor.office_sun_on_window)",
         )
         assert (got.action, got.send, got.refusal) == (ACTION_COOL, True, None)
-        assert "sun on the window, PV 3.4 kW" in got.reason
+        assert "sun on the window (binary_sensor.office_sun_on_window)" in got.reason
         assert "not fan first" in got.reason
 
     def test_no_load_is_the_fan(self) -> None:
@@ -369,7 +369,7 @@ class TestUnderSunLoad:
             OVER,
             state=_fan(5, OVER),
             heat_load=True,
-            heat_load_note="sun on the window, PV 2.7 kW, blind open",
+            heat_load_note="sun on the window (input_boolean.office_window_sun)",
         )
         assert (got.action, got.send, got.refusal) == (ACTION_COOL, True, None)
         assert "not fan first" in got.reason

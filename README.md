@@ -31,7 +31,7 @@ Add more rooms the same way, one entry per room.
 - [ ] A temperature sensor and a humidity sensor in the room, and Home Assistant set to the Metric
   unit system (°C).
 - [ ] Optional but useful: an outside temperature sensor, a motion sensor, a weather entity with
-  an hourly forecast, a solar power sensor, and the Home Assistant app on your phone for offers.
+  an hourly forecast, and the Home Assistant app on your phone for offers.
 
 What each entity must provide, and the Home Assistant integrations used, are listed in
 [docs/requirements.md](docs/requirements.md).
@@ -50,6 +50,85 @@ What each entity must provide, and the Home Assistant integrations used, are lis
 
 Copy the `custom_components/climate_adapt` folder of this repository into the `custom_components`
 folder of your Home Assistant configuration, restart Home Assistant, and add the integration as above.
+
+## Inputs
+
+ClimateAdapt reads temperature (room, outside and the hourly forecast), humidity, the time and the
+sun's position. Nothing else. Anything else that should change what a room does is decided outside
+the integration, in your own automations, and passed in through two plain inputs:
+
+- **Comfort offset** (a number entity per room, -3.0 to +3.0 K): ask for a temporary warmer or
+  cooler comfort target, for example for pre-heating, a cheap tariff or surplus energy.
+- **Sun on window** (an option per room): a `binary_sensor` or `input_boolean` that is `on` while
+  sun shines on the room's window. While it is on, the room skips the fan stage and cools at once.
+
+An automation that raises the Office's comfort target while there is surplus energy (the sensor
+and the thresholds are examples). The offset is in memory only and is 0 after a restart, so the
+automation also re-applies it when Home Assistant starts:
+
+```yaml
+alias: "Office: warmer comfort target on surplus energy"
+mode: restart
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.grid_export_power
+    above: 1500
+    for: "00:10:00"
+    id: surplus
+  - trigger: numeric_state
+    entity_id: sensor.grid_export_power
+    below: 500
+    for: "00:10:00"
+    id: no_surplus
+  - trigger: homeassistant
+    event: start
+    id: start
+conditions: []
+actions:
+  - action: number.set_value
+    target:
+      entity_id: number.office_comfort_offset
+    data:
+      value: >-
+        {{ 1.0 if trigger.id == 'surplus'
+           or (trigger.id == 'start' and states('sensor.grid_export_power') | float(0) > 1500)
+           else 0 }}
+```
+
+A Sun on window entity for a west-facing window, made as a **Template** binary sensor helper
+(**Settings -> Devices & Services -> Helpers -> Create helper -> Template -> Binary sensor**) with
+this state template, then chosen as the room's **Sun on window** under Configure:
+
+```jinja
+{{ is_state('sun.sun', 'above_horizon')
+   and state_attr('sun.sun', 'elevation') | float(0) > 5
+   and 200 <= state_attr('sun.sun', 'azimuth') | float(0) <= 290
+   and not is_state('cover.office_window', 'closed') }}
+```
+
+The same as YAML, if you keep templates in `configuration.yaml`:
+
+```yaml
+template:
+  - binary_sensor:
+      - name: "Office sun on window"
+        state: >-
+          {{ is_state('sun.sun', 'above_horizon')
+             and state_attr('sun.sun', 'elevation') | float(0) > 5
+             and 200 <= state_attr('sun.sun', 'azimuth') | float(0) <= 290
+             and not is_state('cover.office_window', 'closed') }}
+```
+
+### Upgrading from 2026.11.30.1 or earlier
+
+- The room options for an outside power sensor, a window cover and a power threshold are gone.
+  They are removed from each room the first time 2026.11.30.2 loads it, and the log says so once.
+  To keep sun load, build a Sun on window entity from the same signals (as above) and choose it
+  under **Configure -> Sun on window**.
+- The **Dusk Coast** power-limit number is gone, and dusk no longer reads any power sensor: it
+  holds once the setting sun is under the **Dusk Coast Sun Elevation** and the outside is cooler
+  than the room by the **Dusk Coast Outside Gap**. The old number disappears from Home Assistant by
+  itself.
 
 ## Settings most people change
 
@@ -82,8 +161,8 @@ in [docs/how-it-works.md](docs/how-it-works.md).
 - On a one-way IR unit the unit's mode is the last one commanded, not a reading of the unit.
 - Fan mode on a split unit only moves the room's own air. If the fan does not lower the room
   temperature, cooling takes over; opening a window is what really cools a room.
-- The sun entity is always `sun.sun`. If it is missing, or a configured PV or blind entity does
-  not exist or is unreadable, the rule that reads it does not apply and the normal ladder runs
+- The sun entity is always `sun.sun`. If it is missing, or a configured Sun on window entity
+  does not exist or is unreadable, the rule that reads it does not apply and the normal ladder runs
   unchanged. A missing or unreadable weather entity makes night coast use the outside
   temperature instead of a forecast.
 - Quiet hours and the suppress entity only gate phone offers. They do not affect climate control.

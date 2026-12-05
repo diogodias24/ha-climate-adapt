@@ -14,8 +14,6 @@ from .const import (
     CONF_CLIMATE_ENTITY,
     CONF_ENABLE_MOTION,
     CONF_FRESH_AIR_SCENE,
-    CONF_HEAT_LOAD_BLIND,
-    CONF_HEAT_LOAD_PV_THRESHOLD,
     CONF_HEAT_STALE_MINUTES,
     CONF_HUMIDITY_SENSOR,
     CONF_MANUAL_COOLDOWN,
@@ -32,12 +30,11 @@ from .const import (
     CONF_OUTSIDE_HUMIDITY_SENSOR,
     CONF_OUTSIDE_STALE_MINUTES,
     CONF_OUTSIDE_TEMP_SENSOR,
-    CONF_PV_POWER_SENSOR,
     CONF_SENSOR_STALE_MINUTES,
+    CONF_SUN_ON_WINDOW,
     CONF_TEMP_SENSOR,
     CONF_WEATHER_ENTITY,
     DEFAULT_ADAPTATION_INTERVAL,
-    DEFAULT_HEAT_LOAD_PV_THRESHOLD_KW,
     DEFAULT_HEAT_STALE_MINUTES,
     DEFAULT_MANUAL_COOLDOWN_MINUTES,
     DEFAULT_NAME,
@@ -46,8 +43,6 @@ from .const import (
     DEFAULT_OUTSIDE_STALE_MINUTES,
     DEFAULT_SENSOR_STALE_MINUTES,
     DOMAIN,
-    HEAT_LOAD_PV_THRESHOLD_MAX_KW,
-    HEAT_LOAD_PV_THRESHOLD_MIN_KW,
     MOTION_HOLD_MAX_MINUTES,
     MOTION_HOLD_MIN_MINUTES,
 )
@@ -118,8 +113,7 @@ _ADVANCED_ENTITY_FIELDS: tuple[tuple[str, str], ...] = (
     (CONF_MOTION_SENSOR, "motion_sensor"),
     (CONF_FRESH_AIR_SCENE, "fresh_air_scene"),
     (CONF_WEATHER_ENTITY, "weather_entity"),
-    (CONF_PV_POWER_SENSOR, "pv_power_sensor"),
-    (CONF_HEAT_LOAD_BLIND, "heat_load_blind"),
+    (CONF_SUN_ON_WINDOW, "sun_on_window_entity"),
 )
 
 
@@ -127,25 +121,9 @@ def _weather_selector() -> selector.EntitySelector:
     return selector.EntitySelector(selector.EntitySelectorConfig(domain="weather"))
 
 
-def _pv_power_selector() -> selector.EntitySelector:
+def _sun_on_window_selector() -> selector.EntitySelector:
     return selector.EntitySelector(
-        selector.EntitySelectorConfig(domain="sensor", device_class="power")
-    )
-
-
-def _blind_selector() -> selector.EntitySelector:
-    return selector.EntitySelector(selector.EntitySelectorConfig(domain="cover"))
-
-
-def _pv_threshold_selector() -> selector.NumberSelector:
-    return selector.NumberSelector(
-        selector.NumberSelectorConfig(
-            min=HEAT_LOAD_PV_THRESHOLD_MIN_KW,
-            max=HEAT_LOAD_PV_THRESHOLD_MAX_KW,
-            step=0.1,
-            unit_of_measurement="kW",
-            mode=selector.NumberSelectorMode.BOX,
-        )
+        selector.EntitySelectorConfig(domain=["binary_sensor", "input_boolean"])
     )
 
 
@@ -154,6 +132,9 @@ class ClimateAdaptConfigFlow(config_entries.ConfigFlow):
     """Handle a config flow for Climate Adapt."""
 
     VERSION = 1
+    # 1.2 dropped the sun-load and dusk options of an outside power reading
+    # (``async_migrate_entry`` in ``__init__``).
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -266,12 +247,7 @@ class ClimateAdaptConfigFlow(config_entries.ConfigFlow):
                     )
                 ),
                 vol.Optional(CONF_WEATHER_ENTITY): _weather_selector(),
-                vol.Optional(CONF_PV_POWER_SENSOR): _pv_power_selector(),
-                vol.Optional(CONF_HEAT_LOAD_BLIND): _blind_selector(),
-                vol.Optional(
-                    CONF_HEAT_LOAD_PV_THRESHOLD,
-                    default=DEFAULT_HEAT_LOAD_PV_THRESHOLD_KW,
-                ): _pv_threshold_selector(),
+                vol.Optional(CONF_SUN_ON_WINDOW): _sun_on_window_selector(),
             }
         )
 
@@ -485,17 +461,8 @@ class ClimateAdaptOptionsFlow(config_entries.OptionsFlow):
                     self._config_entry, CONF_WEATHER_ENTITY, "weather_entity"
                 ): _weather_selector(),
                 entity_option_key(
-                    self._config_entry, CONF_PV_POWER_SENSOR, "pv_power_sensor"
-                ): _pv_power_selector(),
-                entity_option_key(
-                    self._config_entry, CONF_HEAT_LOAD_BLIND, "heat_load_blind"
-                ): _blind_selector(),
-                vol.Optional(
-                    CONF_HEAT_LOAD_PV_THRESHOLD,
-                    default=effective_option(
-                        self._config_entry, "heat_load_pv_threshold"
-                    ),
-                ): _pv_threshold_selector(),
+                    self._config_entry, CONF_SUN_ON_WINDOW, "sun_on_window_entity"
+                ): _sun_on_window_selector(),
             }
         )
 

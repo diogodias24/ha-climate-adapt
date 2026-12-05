@@ -29,7 +29,7 @@ from custom_components.climate_adapt.night_coast import (
 )
 
 from .comfort_helpers import decide, prepare_live, register_climate, set_motion
-from .external_entities import PV_POWER_SENSOR, WEATHER_ENTITY
+from .external_entities import WEATHER_ENTITY
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -672,7 +672,6 @@ def _sky(
     hass: HomeAssistant,
     *,
     elevation: float | None = 8.0,
-    pv: float | str | None = 0.4,
     rising: bool | None = False,
     state: str = "above_horizon",
 ) -> None:
@@ -682,19 +681,46 @@ def _sky(
     if rising is not None:
         attributes["rising"] = rising
     hass.states.async_set(SUN, state, attributes)
-    if pv is None:
-        hass.states.async_remove(PV_POWER_SENSOR)
-    else:
-        hass.states.async_set(PV_POWER_SENSOR, str(pv), {"unit_of_measurement": "kW"})
 
 
 def _outside(coordinator: ClimateAdaptCoordinator, value: float | None):
     return patch.object(coordinator, "usable_outside_temp", return_value=value)
 
 
+NIGHT_COAST_VIEW_KEYS = {
+    "enabled",
+    "active",
+    "overridden",
+    "night",
+    "dusk",
+    "dusk_enabled",
+    "sun_elevation",
+    "outside_gap",
+    "dusk_sun_elevation",
+    "dusk_outside_gap",
+    "forecast_min",
+    "forecast_source",
+    "forecast_cache_min",
+    "forecast_entries",
+    "forecast_age_min",
+    "forecast_failing",
+    "forecast_hours",
+    "colder_than",
+    "ceiling",
+    "margin",
+    "coast_fan_step",
+    "coast_fan_minutes",
+    "coast_fan_speed",
+    "fan_running",
+    "fan_since",
+    "fan_age_min",
+    "coast_fan_done",
+}
+
+
 class TestDuskThroughTheCoordinator:
     @pytest.mark.asyncio
-    async def test_a_low_sun_with_weak_pv_and_a_cooler_outside_coasts(
+    async def test_a_low_setting_sun_and_a_cooler_outside_coasts(
         self, hass, office, calls
     ) -> None:
         _sky(hass)
@@ -702,50 +728,54 @@ class TestDuskThroughTheCoordinator:
             await _tick(hass, office)
         assert calls == []
         assert office.comfort["reason"].startswith(
-            "Coasting: dusk (sun 8.0 deg, PV 0.4 kW, outside 5.0 K cooler), "
+            "Coasting: dusk (sun 8.0 deg, outside 5.0 K cooler), "
             f"forecast min {FORECAST_MIN} C < band {BAND_LOW:.1f}, room 24.0 C < 25.0"
         )
         view = office.comfort["night_coast"]
+        assert set(view) == NIGHT_COAST_VIEW_KEYS
         assert view["active"] is True
         assert view["dusk"] is True
         assert view["night"] is False
         assert view["dusk_enabled"] is True
         assert view["sun_elevation"] == 8.0
-        assert view["pv_kw"] == 0.4
         assert view["outside_gap"] == 5.0
-        assert (view["dusk_sun_elevation"], view["dusk_pv"], view["dusk_outside_gap"]) == (
-            10.0,
-            1.0,
-            2.0,
-        )
+        assert (view["dusk_sun_elevation"], view["dusk_outside_gap"]) == (10.0, 2.0)
         assert view["forecast_source"] == "forecast"
 
     @pytest.mark.asyncio
-    async def test_a_low_sun_with_weak_pv_turns_a_cooling_unit_off(
-        self, hass, office, calls
-    ) -> None:
-        _sky(hass, elevation=7.5, pv=0.7)
-        office.dusk_coast_pv = 1.0
+    async def test_a_low_setting_sun_turns_a_cooling_unit_off(self, hass, office, calls) -> None:
+        _sky(hass, elevation=7.5)
         with _outside(office, 17.9):
             await _tick(hass, office, "cool", room=22.8)
         assert [c.service for c in calls] == ["turn_off"]
 
     @pytest.mark.asyncio
-    async def test_a_watt_reading_is_converted(self, hass, office, calls) -> None:
-        hass.states.async_set(SUN, "above_horizon", {"elevation": 40.0, "rising": False})
-        hass.states.async_set(PV_POWER_SENSOR, "400", {"unit_of_measurement": "W"})
-        with _outside(office, 19.0):
-            await _tick(hass, office)
-        assert calls == []
-        assert office.comfort["night_coast"]["pv_kw"] == 0.4
-
-    @pytest.mark.asyncio
-    async def test_a_high_sun_with_strong_pv_cools(self, hass, office, calls) -> None:
-        _sky(hass, elevation=45.0, pv=3.0)
+    async def test_a_high_sun_cools(self, hass, office, calls) -> None:
+        _sky(hass, elevation=45.0)
         with _outside(office, 19.0):
             await _tick(hass, office)
         assert _sent(calls) == ["cool"]
         assert office.comfort["night_coast"]["dusk"] is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "elevation",
+        [
+            pytest.param(29.1, id="suite-18-nov-12h20"),
+            pytest.param(25.5, id="living-27-nov-13h26"),
+            pytest.param(19.4, id="office-24-nov-14h48"),
+        ],
+    )
+    async def test_the_evidence_middays_cool_instead_of_coasting(
+        self, hass, office, calls, elevation
+    ) -> None:
+        # Afternoons where an earlier dusk test coasted with the sun still high.
+        _sky(hass, elevation=elevation)
+        with _outside(office, 17.0):
+            await _tick(hass, office)
+        assert office.comfort["night_coast"]["dusk"] is False
+        assert office.comfort["night_coast"]["active"] is False
+        assert _sent(calls) == ["cool"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -788,18 +818,17 @@ class TestDuskThroughTheCoordinator:
         assert office.comfort["night_coast"]["dusk"] is False
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("elevation", [None, 8.0])
-    @pytest.mark.parametrize("pv", [None, 0.4, 1.5])
+    @pytest.mark.parametrize("elevation", [None, 8.0, 45.0])
     @pytest.mark.parametrize("outside", [None, 19.0, 23.0])
     @pytest.mark.parametrize("rising", [None, False, True])
     @pytest.mark.parametrize("unit", ["off", "cool"])
     @pytest.mark.parametrize("keep_on", [False, True])
     async def test_with_the_switch_off_every_sky_decides_as_no_dusk_at_all(  # noqa: PLR0917
-        self, hass, office, calls, elevation, pv, outside, rising, unit, keep_on
+        self, hass, office, calls, elevation, outside, rising, unit, keep_on
     ) -> None:
         office.keep_climate_on = keep_on
         await office.async_set_dusk_coast(enabled=False)
-        _sky(hass, elevation=elevation, pv=pv, rising=rising)
+        _sky(hass, elevation=elevation, rising=rising)
         with _outside(office, outside):
             await _tick(hass, office, unit)
         got = (
@@ -813,7 +842,6 @@ class TestDuskThroughTheCoordinator:
         office.command_history.clear()
         await office.async_set_dusk_coast(enabled=True)
         hass.states.async_set(SUN, "above_horizon", {"rising": True})
-        hass.states.async_remove(PV_POWER_SENSOR)
         with _outside(office, outside):
             await _tick(hass, office, unit)
         today = (
@@ -825,24 +853,23 @@ class TestDuskThroughTheCoordinator:
         assert got == today
 
     @pytest.mark.asyncio
-    async def test_pv_oscillating_around_y_does_not_toggle(self, hass, office, calls) -> None:
-        sent = []
-        for pv in (0.9, 1.1, 0.95, 1.1):
-            _sky(hass, elevation=45.0, pv=pv)
+    async def test_an_elevation_wobbling_over_x_does_not_toggle(self, hass, office, calls) -> None:
+        seen = []
+        for elevation in (9.5, 10.5, 9.8, 12.5):
+            _sky(hass, elevation=elevation)
             with _outside(office, 19.0):
                 await _tick(hass, office)
-            sent.append(office.comfort["night_coast"]["dusk"])
-        assert sent == [True] * 4
+            seen.append(office.comfort["night_coast"]["dusk"])
+        assert seen == [True] * 4
         assert calls == []
 
     @pytest.mark.asyncio
-    async def test_a_midday_cloud_enters_and_recovery_exits(self, hass, office, calls) -> None:
-        _sky(hass, elevation=45.0, pv=0.8)
+    async def test_the_sun_climbing_past_the_exit_leaves_dusk(self, hass, office, calls) -> None:
+        _sky(hass, elevation=9.0)
         with _outside(office, 19.0):
             await _tick(hass, office)
-        assert calls == []
         assert office.comfort["night_coast"]["dusk"] is True
-        _sky(hass, elevation=45.0, pv=1.6)
+        _sky(hass, elevation=13.0)
         with _outside(office, 19.0):
             await _tick(hass, office)
         assert office.comfort["night_coast"]["dusk"] is False
@@ -850,13 +877,13 @@ class TestDuskThroughTheCoordinator:
 
     @pytest.mark.asyncio
     async def test_a_restart_starts_clear(self, hass, office, mock_config_entry) -> None:
-        _sky(hass, elevation=45.0, pv=0.9)
+        _sky(hass, elevation=9.0)
         with _outside(office, 19.0):
             await _tick(hass, office)
         assert office.comfort["night_coast"]["dusk"] is True
         again = ClimateAdaptCoordinator(hass, mock_config_entry)
         prepare_live(again, target=TC, room=24.0)
-        _sky(hass, elevation=45.0, pv=1.1)
+        _sky(hass, elevation=11.0)
         with _outside(again, 19.0):
             await _tick(hass, again)
         assert again.comfort["night_coast"]["dusk"] is False

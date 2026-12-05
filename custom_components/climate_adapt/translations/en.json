@@ -31,9 +31,7 @@
           "heat_stale_minutes": "Heating Reading Age Limit (minutes)",
           "outside_stale_minutes": "Outdoor Sensor Staleness Limit (minutes)",
           "weather_entity": "Weather entity",
-          "pv_power_sensor": "PV power sensor",
-          "heat_load_blind": "Window blind (sun load)",
-          "heat_load_pv_threshold": "Sun-load PV threshold (kW)"
+          "sun_on_window_entity": "Sun on window"
         },
         "data_description": {
           "enable_motion": "Use motion sensor for presence-based adjustments",
@@ -46,9 +44,7 @@
           "heat_stale_minutes": "How old this room's temperature reading may be before a heat command is held back until the next report. Cooling and the general limit above are not affected. A value at or above the general limit has no effect (5-240)",
           "outside_stale_minutes": "How old the outdoor reading may be before it is dropped from the comfort model. This is a dead-device window - hours, not minutes - and it judges a sensor that every room pointing at it shares (5-240)",
           "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the dusk outside gap, otherwise night coast does not apply",
-          "pv_power_sensor": "Solar PV power sensor (W or kW), used as a sunshine proxy by dusk coast and, with the blind below, by sun load. Leave empty and dusk uses the sun elevation only, and the room has no sun load",
-          "heat_load_blind": "Cover on this room's sunny window. With the PV power sensor set, PV at or above the threshold while the sun is up and this blind is not closed counts as sun load: the fan stage is skipped and the room cools at once. Leave empty for no sun load",
-          "heat_load_pv_threshold": "PV power at or above which the sun counts as shining on the window, for sun load only (0.1-50, default 1.0)"
+          "sun_on_window_entity": "Binary sensor or input boolean that is on while sun shines on this room's window, decided outside the integration (for example by an automation or a template). While it is on, the fan stage is skipped and the room cools at once. Off, unavailable or empty: no sun load"
         }
       }
     },
@@ -90,9 +86,7 @@
           "morning_window_start": "Morning Cooling Window Start",
           "morning_window_end": "Morning Cooling Window End",
           "weather_entity": "Weather entity",
-          "pv_power_sensor": "PV power sensor",
-          "heat_load_blind": "Window blind (sun load)",
-          "heat_load_pv_threshold": "Sun-load PV threshold (kW)"
+          "sun_on_window_entity": "Sun on window"
         },
         "data_description": {
           "outside_temp_sensor": "Outside temperature: sets the adaptive comfort temperature and whether a fan can help",
@@ -107,9 +101,7 @@
           "morning_window_start": "Morning cooling starts no earlier than this time",
           "morning_window_end": "Morning cooling starts no later than this time",
           "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the dusk outside gap, otherwise night coast does not apply",
-          "pv_power_sensor": "Solar PV power sensor (W or kW), used as a sunshine proxy by dusk coast and, with the blind below, by sun load. Leave empty and dusk uses the sun elevation only, and the room has no sun load",
-          "heat_load_blind": "Cover on this room's sunny window. With the PV power sensor set, PV at or above the threshold while the sun is up and this blind is not closed counts as sun load: the fan stage is skipped and the room cools at once. Leave empty for no sun load",
-          "heat_load_pv_threshold": "PV power at or above which the sun counts as shining on the window, for sun load only (0.1-50, default 1.0)"
+          "sun_on_window_entity": "Binary sensor or input boolean that is on while sun shines on this room's window, decided outside the integration (for example by an automation or a template). While it is on, the fan stage is skipped and the room cools at once. Off, unavailable or empty: no sun load"
         }
       },
       "offers": {
@@ -151,9 +143,6 @@
       "dusk_coast_sun_elevation": {
         "name": "Dusk Coast Sun Elevation"
       },
-      "dusk_coast_pv": {
-        "name": "Dusk Coast PV"
-      },
       "dusk_coast_outside_gap": {
         "name": "Dusk Coast Outside Gap"
       },
@@ -162,6 +151,9 @@
       },
       "heat_dead_zone": {
         "name": "Heat Dead-Zone"
+      },
+      "comfort_offset": {
+        "name": "Comfort offset"
       },
       "fresh_air_minutes": {
         "name": "Fresh Air Pause"

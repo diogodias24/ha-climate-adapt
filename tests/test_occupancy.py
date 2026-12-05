@@ -55,8 +55,7 @@ TEMP = "sensor.office_temperature"
 HUMIDITY = "sensor.office_humidity"
 CLIMATE = "climate.office_ac"
 SUN = "sun.sun"
-PV = "sensor.pv_power"
-BLIND = "cover.office_blind"
+SUN_ON_WINDOW = "binary_sensor.office_sun_on_window"
 
 # Room 24.3: over the 24.0 fan trigger, under the 24.7 ceiling.
 ROOM = 24.3
@@ -131,8 +130,7 @@ def _sent(calls: list) -> list[str]:
 
 def _set_sun_load(hass: HomeAssistant) -> None:
     hass.states.async_set(SUN, "above_horizon")
-    hass.states.async_set(PV, "3.7", {"unit_of_measurement": "kW"})
-    hass.states.async_set(BLIND, "open")
+    hass.states.async_set(SUN_ON_WINDOW, "on")
 
 
 class TestTheArrivalTick:

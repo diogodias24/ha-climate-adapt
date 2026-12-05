@@ -393,7 +393,7 @@ class TestLatch:
         assert seen == [ACTION_COOL] * 5
 
 
-DUSK_NOTE = "sun 7.0 deg, PV 0.6 kW, outside 3.0 K cooler"
+DUSK_NOTE = "sun 7.0 deg, outside 3.0 K cooler"
 DUSK = replace(COAST, night=False, dusk=True, dusk_note=DUSK_NOTE)
 DUSK_TEXT = (
     f"Coasting: dusk ({DUSK_NOTE}), forecast min 9.0 C < band 21.0, room {{room}} C < 25.0"
@@ -602,7 +602,6 @@ def _sky(**changes):
         "sun_state": "above_horizon",
         "rising": False,
         "elevation": 8.0,
-        "pv_kw": 0.4,
         "room": 24.0,
         "outside": 19.0,
         "was_active": False,
@@ -611,21 +610,19 @@ def _sky(**changes):
     return values
 
 
-SETTINGS = DuskSettings(enabled=True, elevation=10.0, pv_kw=1.0, gap=2.0)
+SETTINGS = DuskSettings(enabled=True, elevation=10.0, gap=2.0)
 
 
 class TestReadDusk:
-    def test_a_low_sun_with_weak_pv_and_a_cooler_outside_holds(self) -> None:
+    def test_a_low_setting_sun_and_a_cooler_outside_holds(self) -> None:
         reading = read_dusk(SETTINGS, **_sky())
         assert reading.holds is True
-        assert reading.note == "sun 8.0 deg, PV 0.4 kW, outside 5.0 K cooler"
+        assert reading.note == "sun 8.0 deg, outside 5.0 K cooler"
 
-    def test_an_evening_with_a_low_sun_and_weak_pv_holds(self) -> None:
-        reading = read_dusk(
-            SETTINGS, **_sky(elevation=7.5, pv_kw=0.7, room=22.8, outside=17.4)
-        )
+    def test_an_evening_with_a_low_sun_holds(self) -> None:
+        reading = read_dusk(SETTINGS, **_sky(elevation=7.5, room=22.8, outside=17.4))
         assert reading.holds is True
-        assert reading.note == "sun 7.5 deg, PV 0.7 kW, outside 5.4 K cooler"
+        assert reading.note == "sun 7.5 deg, outside 5.4 K cooler"
 
     @pytest.mark.parametrize(
         "changes",
@@ -636,11 +633,9 @@ class TestReadDusk:
             {"rising": True},
             {"rising": None},
             {"rising": "false"},
-            {"elevation": 12.0, "pv_kw": 1.2},
-            {"elevation": 10.0, "pv_kw": 1.0},
-            {"elevation": None, "pv_kw": None},
-            {"elevation": None, "pv_kw": 1.5},
-            {"elevation": 12.0, "pv_kw": None},
+            {"elevation": 12.0},
+            {"elevation": 10.0},
+            {"elevation": None},
             {"outside": 22.1},
             {"outside": None},
         ],
@@ -649,54 +644,39 @@ class TestReadDusk:
         assert read_dusk(SETTINGS, **_sky(**changes)).holds is False
 
     def test_the_switch_off_is_never_dusk(self) -> None:
-        off = DuskSettings(enabled=False, elevation=10.0, pv_kw=1.0, gap=2.0)
+        off = DuskSettings(enabled=False, elevation=10.0, gap=2.0)
         assert read_dusk(off, **_sky()).holds is False
         assert read_dusk(off, **_sky(was_active=True)).holds is False
 
-    @pytest.mark.parametrize(
-        "changes",
-        [{"elevation": None}, {"pv_kw": None}],
-        ids=["no elevation", "no PV"],
-    )
-    def test_one_unreadable_half_counts_as_false_and_the_other_decides(
-        self, changes: dict
-    ) -> None:
-        assert read_dusk(SETTINGS, **_sky(**changes)).holds is True
+    def test_an_unreadable_elevation_is_not_dusk_even_while_it_holds(self) -> None:
+        assert read_dusk(SETTINGS, **_sky(elevation=None, was_active=True)).holds is False
 
     def test_the_gap_is_at_most_the_room_less_z(self) -> None:
         assert read_dusk(SETTINGS, **_sky(outside=22.0)).holds is True
         assert read_dusk(SETTINGS, **_sky(outside=22.1)).holds is False
 
-    def test_a_midday_cloud_with_a_high_sun_enters(self) -> None:
-        cloud = _sky(elevation=45.0, pv_kw=0.8, outside=18.5)
-        assert read_dusk(SETTINGS, **cloud).holds is True
+    def test_a_high_sun_is_never_dusk_however_cool_the_outside(self) -> None:
+        assert read_dusk(SETTINGS, **_sky(elevation=45.0, outside=10.0)).holds is False
+        held = _sky(elevation=45.0, outside=10.0, was_active=True)
+        assert read_dusk(SETTINGS, **held).holds is False
 
-    def test_the_cloud_passing_exits_once_pv_is_over_y_plus_half_a_kilowatt(self) -> None:
-        sunny = _sky(elevation=45.0, outside=18.5, was_active=True)
-        assert read_dusk(SETTINGS, **{**sunny, "pv_kw": 1.4}).holds is True
-        assert read_dusk(SETTINGS, **{**sunny, "pv_kw": 1.5}).holds is False
-        assert read_dusk(SETTINGS, **{**sunny, "pv_kw": 1.6}).holds is False
+    def test_a_clear_memory_starts_at_the_entry_thresholds(self) -> None:
+        assert read_dusk(SETTINGS, **_sky(elevation=12.0)).holds is False
 
-    def test_pv_oscillating_around_y_does_not_toggle(self) -> None:
+    def test_the_sun_staying_a_little_above_x_keeps_it(self) -> None:
+        sky = _sky(was_active=True)
+        assert read_dusk(SETTINGS, **{**sky, "elevation": 12.9}).holds is True
+        assert read_dusk(SETTINGS, **{**sky, "elevation": 13.0}).holds is False
+
+    def test_an_elevation_wobbling_around_x_does_not_toggle(self) -> None:
         active = False
         seen = []
-        for pv in (0.9, 1.1, 0.95, 1.1, 0.9):
+        for elevation in (9.5, 10.5, 9.8, 11.0, 12.5):
             active = read_dusk(
-                SETTINGS, **_sky(elevation=45.0, pv_kw=pv, was_active=active)
+                SETTINGS, **_sky(elevation=elevation, was_active=active)
             ).holds
             seen.append(active)
         assert seen == [True] * 5
-
-    def test_without_the_memory_the_same_pv_does_not_enter(self) -> None:
-        assert read_dusk(SETTINGS, **_sky(elevation=45.0, pv_kw=1.1)).holds is False
-
-    def test_a_clear_memory_starts_at_the_entry_thresholds(self) -> None:
-        assert read_dusk(SETTINGS, **_sky(elevation=12.0, pv_kw=None)).holds is False
-
-    def test_the_sun_staying_a_little_above_x_keeps_it(self) -> None:
-        sky = _sky(pv_kw=2.0, was_active=True)
-        assert read_dusk(SETTINGS, **{**sky, "elevation": 12.9}).holds is True
-        assert read_dusk(SETTINGS, **{**sky, "elevation": 13.0}).holds is False
 
     def test_the_gap_may_shrink_by_a_kelvin_while_it_holds(self) -> None:
         sky = _sky(was_active=True)
@@ -704,7 +684,7 @@ class TestReadDusk:
         assert read_dusk(SETTINGS, **{**sky, "outside": 23.1}).holds is False
 
     def test_a_zero_gap_never_needs_less_than_zero(self) -> None:
-        zero = DuskSettings(enabled=True, elevation=10.0, pv_kw=1.0, gap=0.5)
+        zero = DuskSettings(enabled=True, elevation=10.0, gap=0.5)
         sky = _sky(was_active=True, outside=24.0)
         assert read_dusk(zero, **sky).holds is True
         assert read_dusk(zero, **{**sky, "outside": 24.1}).holds is False
@@ -715,3 +695,31 @@ class TestReadDusk:
     )
     def test_the_sun_no_longer_setting_leaves_at_once(self, changes: dict) -> None:
         assert read_dusk(SETTINGS, **_sky(was_active=True, **changes)).holds is False
+
+
+# Three middays where an earlier dusk test started a coast with the sun still high
+# (owner's rooms, November). The room and outside are invented, with the outside
+# well under the room so only the sun can keep dusk out.
+EVIDENCE_MIDDAYS = [
+    pytest.param(29.1, id="suite-18-nov-12h20"),
+    pytest.param(25.5, id="living-27-nov-13h26"),
+    pytest.param(19.4, id="office-24-nov-14h48"),
+]
+
+
+class TestEvidenceMiddays:
+    @pytest.mark.parametrize("elevation", EVIDENCE_MIDDAYS)
+    def test_a_midday_sun_does_not_start_dusk(self, elevation: float) -> None:
+        sky = _sky(elevation=elevation, room=24.5, outside=17.0)
+        assert read_dusk(SETTINGS, **sky).holds is False
+
+    @pytest.mark.parametrize("elevation", EVIDENCE_MIDDAYS)
+    def test_the_same_afternoon_enters_only_once_the_sun_is_low(self, elevation: float) -> None:
+        active = False
+        seen = []
+        for sun in (elevation, 15.0, 10.5, 9.5, 6.0):
+            active = read_dusk(
+                SETTINGS, **_sky(elevation=sun, room=24.5, outside=17.0, was_active=active)
+            ).holds
+            seen.append(active)
+        assert seen == [False, False, False, True, True]

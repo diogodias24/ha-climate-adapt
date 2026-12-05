@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from custom_components.climate_adapt import RETIRED_DUSK_SETTING
 from custom_components.climate_adapt.const import DOMAIN
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 from custom_components.climate_adapt.night_coast import (
@@ -46,7 +47,6 @@ NUMBERS = {
 DUSK_SWITCH = f"switch.{PREFIX}_dusk_coast"
 DUSK_NUMBERS = {
     "sun_elevation": (0.0, 30.0, 1.0, 10.0, "°"),
-    "pv": (0.0, 5.0, 0.1, 1.0, "kW"),
     "outside_gap": (0.0, 10.0, 0.5, 2.0, "K"),
 }
 NOW = datetime(2031, 10, 22, 22, 0, tzinfo=UTC)
@@ -358,7 +358,7 @@ class TestDuskEntities:
         stamp = coordinator.last_adaptation
         with patch.object(coordinator, "async_set_updated_data") as restart:
             await coordinator.async_set_dusk_coast(enabled=False)
-            await coordinator.async_set_dusk_coast(pv=2.0)
+            await coordinator.async_set_dusk_coast(outside_gap=2.5)
             await coordinator.async_set_dusk_coast(sun_elevation=12.0, outside_gap=3.0)
         restart.assert_not_called()
         assert calls == []
@@ -369,7 +369,7 @@ class TestDuskEntities:
         self, hass, mock_config_entry
     ) -> None:
         await _setup(hass, mock_config_entry)
-        for key, value in (("sun_elevation", 14.0), ("pv", 1.7), ("outside_gap", 3.5)):
+        for key, value in (("sun_elevation", 14.0), ("outside_gap", 3.5)):
             await hass.services.async_call(
                 "number",
                 "set_value",
@@ -382,7 +382,6 @@ class TestDuskEntities:
         await hass.config_entries.async_reload(mock_config_entry.entry_id)
         await hass.async_block_till_done()
         assert float(hass.states.get(f"number.{PREFIX}_dusk_coast_sun_elevation").state) == 14.0
-        assert float(hass.states.get(f"number.{PREFIX}_dusk_coast_pv").state) == 1.7
         assert float(hass.states.get(f"number.{PREFIX}_dusk_coast_outside_gap").state) == 3.5
         assert hass.states.get(DUSK_SWITCH).state == "off"
 
@@ -395,11 +394,11 @@ class TestDuskEntities:
         modes = coordinator.build_diagnostics()["modes"]
         assert modes["dusk_coast_enabled"] is True
         assert modes["dusk_coast_sun_elevation"] == 10.0
-        assert modes["dusk_coast_pv"] == 1.0
         assert modes["dusk_coast_outside_gap"] == 2.0
-        await coordinator.async_set_dusk_coast(enabled=False, pv=2.5)
+        assert RETIRED_DUSK_SETTING not in modes
+        await coordinator.async_set_dusk_coast(enabled=False, outside_gap=2.5)
         modes = coordinator.build_diagnostics()["modes"]
-        assert (modes["dusk_coast_enabled"], modes["dusk_coast_pv"]) == (False, 2.5)
+        assert (modes["dusk_coast_enabled"], modes["dusk_coast_outside_gap"]) == (False, 2.5)
 
     @pytest.mark.asyncio
     async def test_the_comfort_sensor_carries_the_dusk_attributes(
@@ -412,10 +411,8 @@ class TestDuskEntities:
             "dusk",
             "dusk_enabled",
             "sun_elevation",
-            "pv_kw",
             "outside_gap",
             "dusk_sun_elevation",
-            "dusk_pv",
             "dusk_outside_gap",
             "forecast_source",
         ):
@@ -429,7 +426,6 @@ class TestDuskEntities:
         assert entity["switch"]["dusk_coast"]["name"] == "Dusk Coast"
         assert {k: entity["number"][f"dusk_coast_{k}"]["name"] for k in DUSK_NUMBERS} == {
             "sun_elevation": "Dusk Coast Sun Elevation",
-            "pv": "Dusk Coast PV",
             "outside_gap": "Dusk Coast Outside Gap",
         }
 
@@ -443,7 +439,6 @@ class TestDuskStore:
         await coordinator.async_setup()
         assert coordinator.dusk_coast_enabled is True
         assert coordinator.dusk_coast_sun_elevation == 10.0
-        assert coordinator.dusk_coast_pv == 1.0
         assert coordinator.dusk_coast_outside_gap == 2.0
 
     @pytest.mark.asyncio
@@ -453,13 +448,12 @@ class TestDuskStore:
         coordinator = ClimateAdaptCoordinator(hass, mock_config_entry)
         await coordinator.async_setup()
         await coordinator.async_set_dusk_coast(
-            enabled=False, sun_elevation=15.0, pv=0.7, outside_gap=4.5
+            enabled=False, sun_elevation=15.0, outside_gap=4.5
         )
         again = ClimateAdaptCoordinator(hass, mock_config_entry)
         await again.async_setup()
         assert again.dusk_coast_enabled is False
         assert again.dusk_coast_sun_elevation == 15.0
-        assert again.dusk_coast_pv == 0.7
         assert again.dusk_coast_outside_gap == 4.5
 
     @pytest.mark.asyncio
@@ -470,35 +464,31 @@ class TestDuskStore:
                 {
                     "dusk_coast_enabled": "yes",
                     "dusk_coast_sun_elevation": 99,
-                    "dusk_coast_pv": 40,
                     "dusk_coast_outside_gap": 55,
                 },
-                (True, 30.0, 5.0, 10.0),
+                (True, 30.0, 10.0),
             ),
             (
                 {
                     "dusk_coast_enabled": False,
                     "dusk_coast_sun_elevation": -5,
-                    "dusk_coast_pv": -1,
                     "dusk_coast_outside_gap": -2,
                 },
-                (False, 0.0, 0.0, 0.0),
+                (False, 0.0, 0.0),
             ),
             (
                 {
                     "dusk_coast_sun_elevation": "low",
-                    "dusk_coast_pv": None,
                     "dusk_coast_outside_gap": float("nan"),
                 },
-                (True, 10.0, 1.0, 2.0),
+                (True, 10.0, 2.0),
             ),
             (
                 {
                     "dusk_coast_sun_elevation": 10.4,
-                    "dusk_coast_pv": 1.04,
                     "dusk_coast_outside_gap": 2.2,
                 },
-                (True, 10.0, 1.0, 2.0),
+                (True, 10.0, 2.0),
             ),
         ],
     )
@@ -518,9 +508,23 @@ class TestDuskStore:
         assert (
             coordinator.dusk_coast_enabled,
             coordinator.dusk_coast_sun_elevation,
-            coordinator.dusk_coast_pv,
             coordinator.dusk_coast_outside_gap,
         ) == expected
+
+    @pytest.mark.asyncio
+    async def test_a_retired_stored_setting_is_ignored_and_dropped_at_the_next_save(
+        self, hass, mock_config_entry, hass_storage
+    ) -> None:
+        mock_config_entry.add_to_hass(hass)
+        key = f"{DOMAIN}_{mock_config_entry.entry_id}"
+        stored = {"dusk_coast_sun_elevation": 12.0, RETIRED_DUSK_SETTING: 2.5}
+        hass_storage[key] = {"version": 2, "minor_version": 1, "key": key, "data": stored}
+        coordinator = ClimateAdaptCoordinator(hass, mock_config_entry)
+        await coordinator.async_setup()
+        assert coordinator.dusk_coast_sun_elevation == 12.0
+        assert not hasattr(coordinator, RETIRED_DUSK_SETTING)
+        await coordinator.async_save()
+        assert RETIRED_DUSK_SETTING not in hass_storage[key]["data"]
 
     @pytest.mark.asyncio
     async def test_the_hysteresis_memory_is_not_stored(
@@ -537,12 +541,11 @@ class TestDuskStore:
 
 class TestDuskHelpers:
     def test_the_note_names_what_was_read(self) -> None:
-        reading = DuskReading(True, 6.76, 0.63, 3.4)
-        assert reading.note == "sun 6.8 deg, PV 0.6 kW, outside 3.4 K cooler"
+        reading = DuskReading(True, 6.76, 3.4)
+        assert reading.note == "sun 6.8 deg, outside 3.4 K cooler"
 
-    def test_the_note_leaves_out_an_unreadable_half(self) -> None:
-        assert DuskReading(True, None, 0.63, 3.4).note == "PV 0.6 kW, outside 3.4 K cooler"
-        assert DuskReading(True, 7.0, None, 3.4).note == "sun 7.0 deg, outside 3.4 K cooler"
+    def test_the_note_leaves_out_an_unreadable_elevation(self) -> None:
+        assert DuskReading(True, None, 3.4).note == "outside 3.4 K cooler"
 
     def test_no_note_when_dusk_does_not_hold(self) -> None:
-        assert DuskReading(False, 7.0, 0.6, 3.4).note is None
+        assert DuskReading(False, 7.0, 3.4).note is None
