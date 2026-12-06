@@ -136,16 +136,16 @@ class TestTheFirstValueIsHeld:
 
     def test_the_pre_outage_value_replayed_carries_the_replay_label(self) -> None:
         track = InputRecovery()
-        _look(track, "22.12", 0)
+        _look(track, "21.87", 0)
         _look(track, "unavailable", 10)
-        _look(track, "22.12", 640)
+        _look(track, "21.87", 640)
         assert track.pending is True
         assert track.reason == REASON_IDENTICAL
 
     def test_the_label_is_all_it_changes(self) -> None:
         replay, other = InputRecovery(), InputRecovery()
-        for track, value in ((replay, "22.12"), (other, "19.0")):
-            _look(track, "22.12", 0)
+        for track, value in ((replay, "21.87"), (other, "19.0")):
+            _look(track, "21.87", 0)
             _look(track, "unavailable", 10)
             _look(track, value, 640)
         assert (replay.pending, replay.recovered_at, replay.first_report) == (
@@ -158,7 +158,7 @@ class TestTheFirstValueIsHeld:
     def test_a_pre_outage_value_that_was_never_seen_cannot_be_a_replay(self) -> None:
         track = InputRecovery()
         _look(track, "unavailable", 0)
-        _look(track, "22.12", 30)
+        _look(track, "21.87", 30)
         assert track.pending is True
         assert track.reason == REASON_FIRST_VALUE
 
@@ -292,13 +292,13 @@ class TestARestart:
 
     def test_an_outage_seen_before_the_restart_still_counts_after_it(self) -> None:
         before = InputRecovery()
-        _look(before, "22.12", 0)
+        _look(before, "21.87", 0)
         _look(before, "unavailable", 10)
         assert before.outage is True
 
         after = InputRecovery.from_store(before.to_store())
         _look(after, "unavailable", 100, loading=True)
-        _look(after, "22.12", 101)
+        _look(after, "21.87", 101)
         assert after.pending is True
         assert after.reason == REASON_IDENTICAL
 
