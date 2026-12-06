@@ -18,6 +18,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
+    async_track_state_report_event,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -86,6 +87,7 @@ from .const import (
     INPUT_BLOCK_IMPLAUSIBLE,
     INPUT_BLOCK_INVALID,
     INPUT_BLOCK_MISSING,
+    INPUT_BLOCK_RECOVERING,
     INPUT_BLOCK_STALE,
     INPUT_BLOCK_UNAVAILABLE,
     ISSUE_STALE_INPUT,
@@ -160,6 +162,12 @@ from .fresh_air import (
     parse_clock,
 )
 from .heat_load import NO_HEAT_LOAD, HeatLoad, read_heat_load
+from .input_recovery import (
+    DEFAULT_RECOVERY_HOLD_MINUTES,
+    RECOVERY_HOLD_MINUTES_MAX,
+    RECOVERY_HOLD_MINUTES_MIN,
+    InputRecovery,
+)
 from .night_coast import (
     CEILING_MAX,
     CEILING_MIN,
@@ -653,6 +661,17 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.startup_seed_pending: bool = False
         self.startup_seed_missing: list[str] = []
 
+        # How long the first value after an outage may wait for a second report
+        # before it is used as it is. 0 = no hold. Stored like the other numbers.
+        self.recovery_hold_minutes: int = DEFAULT_RECOVERY_HOLD_MINUTES
+        # One tracker per input entity, see input_recovery.py. The attributes
+        # below are the room temperature's; the other three inputs fall back
+        # exactly as for an unavailable input.
+        self._recovery: dict[str, InputRecovery] = {}
+        self.input_recovery_pending: bool = False
+        self.input_recovery_reason: str | None = None
+        self.input_recovered_at: datetime | None = None
+        self.input_recovery_minutes: float | None = None
         self.input_stale: bool = False
         self.input_block_reason: str | None = None
         self.input_age_minutes: float | None = None
@@ -686,6 +705,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.outside_input_last_value: str | None = None
         self.outside_input_blocked_since: datetime | None = None
         self.outside_humidity_input_stale: bool = False
+        self.outside_recovery_pending: bool = False
         # The humidity channel's own age and reason, retained so the user
         # can read the same three things about it that the three fields
         # above tell them about the temperature. Without them
@@ -902,6 +922,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._load_dusk_coast(stored)
             self._load_coast_fan(stored)
             self._load_heat_dead_zone(stored)
+            self._load_recovery(stored)
             self._load_fresh_air(stored)
             self.hvac_mode = stored.get("hvac_mode", DEFAULT_HVAC_MODE)
             restored_direction = stored.get("resolved_mode")
@@ -1057,6 +1078,23 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             1,
         )
 
+    def _load_recovery(self, stored: dict[str, Any]) -> None:
+        """Restore the hold length and what each input was doing before the restart."""
+        self.recovery_hold_minutes = round(
+            clamp_setting(
+                stored.get("recovery_hold_minutes"),
+                RECOVERY_HOLD_MINUTES_MIN,
+                RECOVERY_HOLD_MINUTES_MAX,
+                DEFAULT_RECOVERY_HOLD_MINUTES,
+            )
+        )
+        saved = stored.get("input_recovery")
+        if isinstance(saved, dict):
+            self._recovery = {
+                str(entity_id): InputRecovery.from_store(item)
+                for entity_id, item in saved.items()
+            }
+
     def _load_fresh_air(self, stored: dict[str, Any]) -> None:
         """Restore the pause and morning cooling; a missing key is the default."""
         enabled = stored.get("fresh_air_enabled", FRESH_AIR_DEFAULT_ENABLED)
@@ -1100,6 +1138,19 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             setattr(self, key, value)
         if not self.fresh_air_enabled:
             self._clear_fresh_air()
+        await self.async_save()
+        self.data = self.build_state()
+        self.async_update_listeners()
+
+    async def async_set_recovery_hold(self, value: float) -> None:
+        """Change how long a first value after an outage may wait. Saves; sends nothing.
+
+        Read at the next look at the inputs, so a shorter hold releases a value
+        that has already waited longer than the new limit.
+        """
+        self.recovery_hold_minutes = round(
+            min(RECOVERY_HOLD_MINUTES_MAX, max(RECOVERY_HOLD_MINUTES_MIN, float(value)))
+        )
         await self.async_save()
         self.data = self.build_state()
         self.async_update_listeners()
@@ -1286,6 +1337,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
+                "recovery_hold_minutes": self.recovery_hold_minutes,
+                "input_recovery": self._recovery_to_store(),
                 "fresh_air_enabled": self.fresh_air_enabled,
                 "fresh_air_minutes": self.fresh_air_minutes,
                 "fresh_air_until": _iso(self.fresh_air_until),
@@ -1967,6 +2020,145 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         entity_id: str | None = None,
         window_minutes: float | None = None,
     ) -> dict[str, Any]:
+        """Classify an input: the age and value checks, then the recovery hold.
+
+        `_classify_input` answers whether the value is old, frozen, missing or
+        not a number. On top of that, the first value an input reports after an
+        outage is unconfirmed (see `input_recovery.py`): while it waits, the
+        status is blocked with the reason `recovering` and carries
+        `recovery_pending`, `recovery_reason`, `recovered_at` and
+        `recovery_minutes`. A block from the age or value checks keeps its own
+        reason and wins; the recovery keys are still filled in beside it.
+        """
+        now = now if now is not None else dt_util.utcnow()
+        entity_id = entity_id if entity_id is not None else self.temp_sensor
+        status = self._classify_input(
+            now, entity_id=entity_id, window_minutes=window_minutes
+        )
+        track = self._observe_recovery(
+            entity_id,
+            self.hass.states.get(entity_id),
+            now,
+            float(status["window_minutes"]),
+        )
+        status["recovery_pending"] = track.pending
+        status["recovery_reason"] = track.reason
+        status["recovered_at"] = track.recovered_at
+        status["recovery_minutes"] = track.held_minutes(now)
+        if track.pending and not status["blocked"]:
+            status["blocked"] = True
+            status["reason"] = INPUT_BLOCK_RECOVERING
+        return status
+
+    def _input_window_minutes(self, entity_id: str) -> float:
+        """The stale window that applies to this input entity."""
+        if entity_id in (self.outside_temp_sensor, self.outside_humidity_sensor):
+            return float(self.outside_stale_minutes)
+        return float(self.sensor_stale_minutes)
+
+    def _observe_recovery(
+        self, entity_id: str, state: Any, now: datetime, window: float
+    ) -> InputRecovery:
+        """Show one state of an input to its recovery tracker and return the tracker.
+
+        Called from the tick and from every state event of the input, so the
+        outage is seen when it happens and not only when a tick happens to land
+        inside it. Looking twice at the same state changes nothing.
+        """
+        track = self._recovery.get(entity_id)
+        if track is None:
+            track = self._recovery[entity_id] = InputRecovery()
+        reported = self._last_report_time(state) if state is not None else None
+        loading = self._setup_time is not None and (
+            now - self._setup_time
+        ) < timedelta(seconds=STARTUP_SETTLE_SECONDS)
+        if track.observe(
+            state.state if state is not None else None,
+            reported.astimezone(UTC) if reported is not None else None,
+            now,
+            window=window,
+            max_hold=float(self.recovery_hold_minutes),
+            loading=loading,
+        ):
+            self._lock_dirty = True
+            self._lock_force_save = True
+        return track
+
+    def _recovery_to_store(self) -> dict[str, Any]:
+        """What each of the four inputs was doing, for a restart to read back."""
+        entities = (
+            self.temp_sensor,
+            self.humidity_sensor,
+            self.outside_temp_sensor,
+            self.outside_humidity_sensor,
+        )
+        return {
+            entity_id: self._recovery[entity_id].to_store()
+            for entity_id in entities
+            if entity_id and entity_id in self._recovery
+        }
+
+    @callback
+    def async_track_input_recovery(self) -> Callable[[], None]:
+        """Watch every state and every report of the four inputs; return the unsubscribe.
+
+        A state event covers an input going unavailable and coming back, and a
+        report event covers the repeat of an unchanged value, which is the
+        second report that confirms a recovery. Both feed the same tracker as the
+        tick, so an outage shorter than a tick is still seen.
+        """
+        entities = [
+            entity_id
+            for entity_id in (
+                self.temp_sensor,
+                self.humidity_sensor,
+                self.outside_temp_sensor,
+                self.outside_humidity_sensor,
+            )
+            if entity_id
+        ]
+
+        @callback
+        def _on_event(event: Any) -> None:
+            entity_id = event.data["entity_id"]
+            waiting = self._recovery.get(entity_id, InputRecovery()).pending
+            track = self._observe_recovery(
+                entity_id,
+                event.data.get("new_state"),
+                dt_util.utcnow(),
+                self._input_window_minutes(entity_id),
+            )
+            if waiting and not track.pending:
+                # The wait just ended: look again now instead of at the next tick.
+                self.hass.async_create_task(self.async_sensor_changed())
+
+        now = dt_util.utcnow()
+        for entity_id in entities:
+            self._observe_recovery(
+                entity_id,
+                self.hass.states.get(entity_id),
+                now,
+                self._input_window_minutes(entity_id),
+            )
+        unsubs = [
+            async_track_state_change_event(self.hass, entities, _on_event),
+            async_track_state_report_event(self.hass, entities, _on_event),
+        ]
+
+        @callback
+        def _unsubscribe() -> None:
+            for unsub in unsubs:
+                unsub()
+
+        return _unsubscribe
+
+    def _classify_input(
+        self,
+        now: datetime,
+        *,
+        entity_id: str,
+        window_minutes: float | None = None,
+    ) -> dict[str, Any]:
         """Classify an input the decision loop depends on.
 
         Returns a status dict: `blocked` is True whenever the value must not
@@ -1988,8 +2180,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         *between two reports* and deriving that from two ages would only be
         correct if both were taken against the same `now`.
         """
-        now = now if now is not None else dt_util.utcnow()
-        entity_id = entity_id if entity_id is not None else self.temp_sensor
         is_room = entity_id == self.temp_sensor
         window = (
             window_minutes
@@ -2487,15 +2677,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "value": None,
                 "plausibility": None,
                 "plausibility_text": None,
+                "recovering": False,
                 **humidity_fields,
             }
 
         temp_status = classified["temp"]
+        waiting = temp_status["reason"] == INPUT_BLOCK_RECOVERING
 
         return {
             "configured": True,
-            "stale": temp_status["blocked"],
-            "reason": temp_status["reason"],
+            "stale": temp_status["blocked"] and not waiting,
+            "recovering": waiting,
+            "reason": None if waiting else temp_status["reason"],
             "age_minutes": temp_status["age_minutes"],
             "value": temp_status["value"],
             "plausibility": temp_status.get("plausibility"),
@@ -2527,13 +2720,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "humidity_age_minutes": None,
                 "humidity_plausibility": None,
                 "humidity_plausibility_text": None,
+                "humidity_recovering": False,
             }
+        # An unconfirmed first value after an outage is a short, expected wait:
+        # the value is not used, but it is not reported as a fault either.
+        waiting = humidity_status["reason"] == INPUT_BLOCK_RECOVERING
         return {
-            "humidity_stale": humidity_status["blocked"],
-            "humidity_reason": humidity_status["reason"],
+            "humidity_stale": humidity_status["blocked"] and not waiting,
+            "humidity_reason": None if waiting else humidity_status["reason"],
             "humidity_age_minutes": humidity_status["age_minutes"],
             "humidity_plausibility": humidity_status.get("plausibility"),
             "humidity_plausibility_text": humidity_status.get("plausibility_text"),
+            "humidity_recovering": waiting,
         }
 
     def usable_outside_temp(self) -> float | None:
@@ -2602,6 +2800,11 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 if age is not None
                 else ("skipped: stale sensor")
             )
+        if reason == INPUT_BLOCK_RECOVERING:
+            return (
+                "skipped: waiting for confirmed reading after outage "
+                f"({status.get('recovery_minutes') or 0:.0f}m)"
+            )
         if reason == INPUT_BLOCK_UNAVAILABLE:
             return "skipped: sensor unavailable"
         if reason == INPUT_BLOCK_INVALID:
@@ -2624,6 +2827,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 if age is not None
                 else "forced on stale input"
             )
+        if reason == INPUT_BLOCK_RECOVERING:
+            return "forced on unconfirmed reading after outage"
         if reason == INPUT_BLOCK_UNAVAILABLE:
             return "forced on unavailable input"
         if reason == INPUT_BLOCK_INVALID:
@@ -2650,11 +2855,32 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             round(unchanged, 1) if unchanged is not None else None
         )
 
+        self.input_recovery_pending = bool(status.get("recovery_pending"))
+        self.input_recovery_reason = status.get("recovery_reason")
+        self.input_recovered_at = status.get("recovered_at")
+        self.input_recovery_minutes = status.get("recovery_minutes")
+
         if not status["blocked"]:
             self.input_stale = False
             self.input_block_reason = None
             self.input_blocked_since = None
             self.clear_stale_issue()
+            return
+
+        if status["reason"] == INPUT_BLOCK_RECOVERING:
+            # A short, expected wait, not a fault: the sensor is back and
+            # reporting. No `input_stale`, no problem state, no Repairs issue;
+            # the wait is shown through the recovery attributes and a ledger row.
+            self.input_stale = False
+            self.input_block_reason = None
+            self.input_blocked_since = None
+            self.clear_stale_issue()
+            if record:
+                self._record_skip(
+                    self._input_block_text(status),
+                    source=source,
+                    kind=f"skip_{INPUT_BLOCK_RECOVERING}",
+                )
             return
 
         self.input_stale = True
@@ -2694,6 +2920,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.outside_input_age_minutes = round(age, 1) if age is not None else None
         self.outside_input_last_value = status.get("value")
         self.outside_humidity_input_stale = bool(status.get("humidity_stale"))
+        self.outside_recovery_pending = bool(
+            status.get("recovering") or status.get("humidity_recovering")
+        )
         # The humidity age and reason are assigned above the `stale` early
         # return with the rest of the humidity channel, because that return
         # is about the *temperature* -- leaving them below it would blank
@@ -3303,7 +3532,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self.apply_input_status(status, source=source, record=not force)
             if status["blocked"]:
                 if not force:
-                    _LOGGER.warning(
+                    _LOGGER.log(
+                        logging.INFO
+                        if status["reason"] == INPUT_BLOCK_RECOVERING
+                        else logging.WARNING,
                         "Input %s unusable for %s (%s, last value %s); "
                         "skipping decision",
                         self.temp_sensor,
@@ -3775,7 +4007,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """
         room = self.temperature if self.perceived_temp_valid else None
         outside = self.usable_outside_temp()
-        if room is None or (self.input_stale and not allow_stale):
+        if room is None or (
+            (self.input_stale or self.input_recovery_pending) and not allow_stale
+        ):
             mean, band, offset = self._offset_band(now)
             self._publish_comfort(
                 None, band, mean, room=room, outside=outside, shadow=shadow, offset=offset
@@ -3920,6 +4154,13 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 f"Room temperature sensor frozen: {self.input_last_value} C unchanged for "
                 f"{_hours_minutes(self.input_unchanged_minutes or 0)} "
                 f"(blocked from {FROZEN_INPUT_MINUTES // 60}h): nothing decided."
+            )
+        elif self.input_recovery_pending:
+            reason = (
+                "Waiting for confirmed reading after outage "
+                f"({self.input_recovery_minutes or 0:.0f}m): "
+                f"{self.input_recovery_reason}. Nothing decided, the unit stays "
+                "as it is."
             )
         else:
             reason = "No usable room temperature: nothing decided."
@@ -4646,6 +4887,16 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "command_history": list(self._command_ledger),
             "input_stale": self.input_stale,
             "input_block_reason": self.input_block_reason,
+            "input_recovery_pending": self.input_recovery_pending,
+            "input_recovery_reason": self.input_recovery_reason,
+            "input_recovered_at": _iso(self.input_recovered_at),
+            "input_recovery_minutes": (
+                round(self.input_recovery_minutes, 1)
+                if self.input_recovery_minutes is not None
+                else None
+            ),
+            "outside_recovery_pending": self.outside_recovery_pending,
+            "recovery_hold_minutes": self.recovery_hold_minutes,
             "input_age_minutes": self.input_age_minutes,
             "input_last_value": self.input_last_value,
             "input_unchanged_minutes": self.input_unchanged_minutes,
@@ -4807,6 +5058,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "startup_seed_timeout_minutes": STARTUP_SEED_TIMEOUT_MINUTES,
             },
             "inputs": {
+                "recovery_hold_minutes": self.recovery_hold_minutes,
+                "recovery": self._recovery_to_store(),
                 "room": {
                     "entity_id": self.temp_sensor,
                     "window_minutes": self.sensor_stale_minutes,
@@ -4818,6 +5071,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                     "frozen_after_minutes": FROZEN_INPUT_MINUTES,
                     "value_since": _iso(self.input_value_since),
                     "blocked_since": _iso(self.input_blocked_since),
+                    "recovery_pending": self.input_recovery_pending,
+                    "recovery_reason": self.input_recovery_reason,
+                    "recovered_at": _iso(self.input_recovered_at),
                     # The stored fields above are what the last decision saw;
                     # this is the same question asked again now.
                     "now": self.evaluate_input_freshness(now),

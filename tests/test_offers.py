@@ -149,6 +149,8 @@ async def _rig(
     hass.config_entries.async_update_entry(entry, options=opts)
 
     coordinator = ClimateAdaptCoordinator(hass, entry)
+    # The clock jumps hours with no report in between; the recovery hold has its own file.
+    coordinator.recovery_hold_minutes = 0
     coordinator.mode = "hybrid"
     coordinator.target_temp = 24.0
     coordinator.hvac_mode = HVAC_MODE_HEAT_COOL

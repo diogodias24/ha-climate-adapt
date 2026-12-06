@@ -28,6 +28,7 @@ text says what each one does.
 | Dusk Coast Sun Elevation | Dusk starts, in the afternoon, once the setting sun is lower than this many degrees and the outside is cooler than the room by the outside gap. 0-30, default 10. Once dusk holds, it stays until the sun is 3 degrees higher than this. |
 | Dusk Coast Outside Gap | Dusk coast, and the outside-temperature stand-in when there is no forecast, need the outside to be at least this many kelvin cooler than the room. |
 | Coast Fan Minutes | How long a coasting room runs the fan only, after the unit was cooling or drying, before the unit is turned off for the rest of the coast. 5-60, default 20. The unit is checked at each adaptation tick, so the fan can run up to one interval longer. |
+| Input Recovery Hold | How long the first value an input reports after an outage may wait for a second report before it is used as it is (minutes). Default 60; 0 to 240 in steps of 5. 0 switches the hold off. See "The first value after an outage" in how-it-works. Saved across restarts. |
 | Heat Dead-Zone | Heating starts only when the room is more than this many kelvin below the comfort band's low edge. Default 0.4; the supported range is 0.3-0.5. 0 heats as soon as the room is under the edge. It does not apply while night coast is in its window (night or dusk with a forecast colder than the band): heat then starts under the edge, and the empty-room widening does not apply to heat either. Cooling is not affected. |
 | Comfort offset | Shifts this room's comfort temperature, and with it the whole band, by this many kelvin (-3.0 to +3.0 in 0.5 steps, default 0). Positive is a warmer target (more heat), negative a cooler one (more cool). Lets an automation ask for a temporary warmer or cooler comfort target (pre-heat, tariff, surplus energy...). The comfort temperature never goes past 21.0-25.5 C because of it, and it is not applied while night or dusk coast holds (night, or dusk with Night Coast on). Setting it sends nothing and is not a manual change: the next tick decides. Not stored: after a Home Assistant restart or a reload it is 0 again. The Comfort sensor's `comfort_offset` attribute shows the comfort temperature before it, the shift asked for, the shift applied, and why not (`clamped`, `coast` or `none`). |
 | Fresh Air Pause | After you open the room to fresh air (the fresh-air scene set in the options) the unit is not restarted for this many minutes. A new press restarts the clock, and turning the unit on by hand ends it. 15-480, default 60. |
@@ -62,7 +63,7 @@ text says what each one does.
 
 | Entity | What it does |
 | --- | --- |
-| Input Stale | On when the control loop is not running because its temperature input is stale, unavailable or not numeric. While this is on, no decision is being made and no command is being sent for this room. |
+| Input Stale | On when the control loop is not running because its temperature input is stale, unavailable or not numeric. While this is on, no decision is being made and no command is being sent for this room. It stays off during the short hold on the first value after an outage; the attributes `recovery_pending`, `recovered_at` and `recovery_reason` say whether the room is waiting for a confirmed reading, since when, and why. |
 
 ## Comfort sensor attributes (selection)
 

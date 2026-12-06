@@ -5,6 +5,22 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.06.1 - 2026-12-06
+
+### Added
+
+- **Input recovery hold.** The first value an input reports after an outage is now unconfirmed. A wireless sensor that drops out and rejoins can republish the last value it cached, with a fresh report time, and every age check passes it. An input (room temperature, room humidity, outside temperature, outside humidity) that comes back after being unavailable, unknown or missing, or after being silent for longer than its stale window, is held until the sensor sends a second report (the value may be equal) or the maximum hold runs out. After the maximum hold the value is used as it is.
+- While the room temperature is unconfirmed the room sends no new command and the unit is left as it is. The Comfort sensor says "waiting for confirmed reading after outage (Xm)", the command ledger records a `skip_recovering` row, and the Input Stale binary sensor gains the attributes `recovery_pending`, `recovered_at` and `recovery_reason`. The binary sensor stays `off` and no Repairs issue is raised: the hold is short and expected, not a fault. The reason is `first value after outage`, or `identical to pre-outage value` when the first value equals the one from before the outage (a label only; the hold is the same).
+- While an outside temperature or humidity is unconfirmed, the room uses exactly what it uses when that input is unavailable (the forecast, or the running mean). The room loop is not blocked by it.
+- Input Recovery Hold number per room: 60 minutes by default, 0 to 240 in steps of 5. 0 switches the hold off and restores the earlier behaviour. The setting is saved across restarts.
+- An outage is seen from state events, so it is found even when no tick ran during it. It is also saved, so a restart in the middle of an outage still knows the input was out. A restart on its own, with healthy inputs, adds no delay. An outage that happened while Home Assistant itself was down and was never recorded cannot be seen.
+- A flapping sensor cannot be held for ever: the maximum hold is counted from the first unconfirmed value of a run of holds.
+- Diagnostics show the hold setting and the recovery state of each input.
+
+### Changed
+
+- Only ClimateAdapt's own automatic commands wait for confirmation. A command you send, an offer you accept, the fresh-air press and Send Now still act (Send Now is labelled "forced on unconfirmed reading after outage" in the ledger), and the Auto switch still works.
+
 ## 2026.11.30.2 - 2026-11-30
 
 ### Breaking changes

@@ -127,6 +127,8 @@ INPUT_BLOCK_UNAVAILABLE = "unavailable"
 INPUT_BLOCK_INVALID = "invalid"
 INPUT_BLOCK_MISSING = "missing"
 INPUT_BLOCK_FROZEN = "frozen"
+# The first value after an outage, not yet confirmed (see input_recovery.py).
+INPUT_BLOCK_RECOVERING = "recovering"
 
 # The room temperature has not changed to the reported digit for this long. A
 # constant, not an option: a healthy sensor rarely holds one value for hours,

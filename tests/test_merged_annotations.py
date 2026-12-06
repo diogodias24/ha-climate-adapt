@@ -62,7 +62,10 @@ def coordinator(hass: HomeAssistant) -> ClimateAdaptCoordinator:
     """A coordinator shaped like a single-room entry."""
     entry = _entry()
     entry.add_to_hass(hass)
-    return ClimateAdaptCoordinator(hass, entry)
+    coordinator = ClimateAdaptCoordinator(hass, entry)
+    # These tests are about the age and value rules; the recovery hold has its own file.
+    coordinator.recovery_hold_minutes = 0
+    return coordinator
 
 
 def _wants_cooling(coordinator: ClimateAdaptCoordinator) -> None:
