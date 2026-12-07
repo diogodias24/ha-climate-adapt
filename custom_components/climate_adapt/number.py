@@ -28,6 +28,11 @@ from .fresh_air import (
     MORNING_COOL_START_MIN,
     MORNING_COOL_START_STEP,
 )
+from .input_recovery import (
+    RECOVERY_HOLD_MINUTES_MAX,
+    RECOVERY_HOLD_MINUTES_MIN,
+    RECOVERY_HOLD_MINUTES_STEP,
+)
 from .night_coast import (
     CEILING_MAX,
     CEILING_MIN,
@@ -144,6 +149,7 @@ async def async_setup_entry(
                 for spec in (*NIGHT_COAST_NUMBERS, *DUSK_COAST_NUMBERS, *COAST_FAN_NUMBERS)
             ),
             ClimateAdaptHeatDeadZone(coordinator, entry),
+            ClimateAdaptInputRecoveryHold(coordinator, entry),
             ClimateAdaptComfortOffset(coordinator, entry),
             ClimateAdaptFreshAirMinutes(coordinator, entry),
             ClimateAdaptMorningCoolStart(coordinator, entry),
@@ -271,6 +277,40 @@ class ClimateAdaptHeatDeadZone(CoordinatorEntity[ClimateAdaptCoordinator], Numbe
     async def async_set_native_value(self, value: float) -> None:
         """Store the value, clamped into range; nothing is sent."""
         await self.coordinator.async_set_heat_dead_zone(value)
+
+
+class ClimateAdaptInputRecoveryHold(
+    CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity
+):
+    """How long the first value after a sensor outage may wait for a second report."""
+
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = RECOVERY_HOLD_MINUTES_MIN
+    _attr_native_max_value = RECOVERY_HOLD_MINUTES_MAX
+    _attr_native_step = RECOVERY_HOLD_MINUTES_STEP
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_icon = "mdi:timer-sand"
+    _attr_translation_key = "input_recovery_hold"
+
+    def __init__(
+        self,
+        coordinator: ClimateAdaptCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_input_recovery_hold"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def native_value(self) -> float:
+        """Return the current value."""
+        return float(self.coordinator.recovery_hold_minutes)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Store the value, clamped into range; nothing is sent."""
+        await self.coordinator.async_set_recovery_hold(value)
 
 
 class ClimateAdaptComfortOffset(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):

@@ -152,6 +152,9 @@
       "heat_dead_zone": {
         "name": "Heat Dead-Zone"
       },
+      "input_recovery_hold": {
+        "name": "Input Recovery Hold"
+      },
       "comfort_offset": {
         "name": "Comfort offset"
       },

@@ -99,6 +99,8 @@ def weather(hass: HomeAssistant) -> Weather:
 def office(hass, mock_config_entry, calls, weather, freezer):
     mock_config_entry.add_to_hass(hass)
     coordinator = ClimateAdaptCoordinator(hass, mock_config_entry)
+    # The clock jumps hours with no report in between; the recovery hold has its own file.
+    coordinator.recovery_hold_minutes = 0
     prepare_live(coordinator, target=TC, room=24.0)
     hass.states.async_set(TEMP, "24.0")
     hass.states.async_set(HUMIDITY, "50.0")

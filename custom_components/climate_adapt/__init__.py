@@ -95,6 +95,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     )
 
+    entry.async_on_unload(coordinator.async_track_input_recovery())
+
     coordinator.async_track_motion_sensor()
     coordinator.async_track_fresh_air_scene()
 

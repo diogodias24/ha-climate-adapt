@@ -41,7 +41,10 @@ CLIMATE_ENTITY = "climate.office_ac"
 def coordinator(hass: HomeAssistant, mock_config_entry) -> ClimateAdaptCoordinator:
     """Create a coordinator instance."""
     mock_config_entry.add_to_hass(hass)
-    return ClimateAdaptCoordinator(hass, mock_config_entry)
+    coordinator = ClimateAdaptCoordinator(hass, mock_config_entry)
+    # These tests are about the age and value rules; the recovery hold has its own file.
+    coordinator.recovery_hold_minutes = 0
+    return coordinator
 
 
 def _register(hass, calls):

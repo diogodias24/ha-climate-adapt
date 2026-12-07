@@ -81,6 +81,15 @@ class ClimateAdaptInputStaleBinarySensor(
             "input_age_minutes": self.coordinator.input_age_minutes,
             "input_last_value": self.coordinator.input_last_value,
             "input_block_reason": self.coordinator.input_block_reason,
+            "recovery_pending": self.coordinator.input_recovery_pending,
+            "recovered_at": (
+                self.coordinator.input_recovered_at.isoformat()
+                if self.coordinator.input_recovered_at
+                else None
+            ),
+            "recovery_reason": self.coordinator.input_recovery_reason,
+            "recovery_hold_minutes": self.coordinator.recovery_hold_minutes,
+            "outside_recovery_pending": self.coordinator.outside_recovery_pending,
             "input_unchanged_minutes": self.coordinator.input_unchanged_minutes,
             "input_value_since": (
                 self.coordinator.input_value_since.isoformat()

@@ -58,7 +58,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "frozen_input" / "replay.json.gz"
 @pytest.fixture
 def coordinator(hass: HomeAssistant, mock_config_entry) -> ClimateAdaptCoordinator:
     mock_config_entry.add_to_hass(hass)
-    return ClimateAdaptCoordinator(hass, mock_config_entry)
+    coordinator = ClimateAdaptCoordinator(hass, mock_config_entry)
+    # These tests are about the age and value rules; the recovery hold has its own file.
+    coordinator.recovery_hold_minutes = 0
+    return coordinator
 
 
 class _Feed:
@@ -336,6 +339,7 @@ class TestRestart:
         mock_config_entry.add_to_hass(hass)
         before = ClimateAdaptCoordinator(hass, mock_config_entry)
         after = ClimateAdaptCoordinator(hass, mock_config_entry)
+        before.recovery_hold_minutes = after.recovery_hold_minutes = 0
         with _Feed(hass) as feed:
             _read(before, feed, "22.0", 0)
             assert _read(before, feed, "22.0", 600)["reason"] == INPUT_BLOCK_FROZEN

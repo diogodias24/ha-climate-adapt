@@ -326,13 +326,40 @@ A decision made on bad data is worse than no decision, so every input is checked
 
 Age is measured from when the sensor last reported, not from when its value last changed, so a healthy sensor holding a steady reading is not mistaken for a dead one. The default stale window is generous because a battery sensor that reports only on change can stay quiet for an hour while healthy. Use a short window only for a sensor that reports continuously.
 
-The frozen check catches the opposite failure: a sensor that loses its link, flickers through unavailable and comes back with the same last number. The age check cannot see that. Only a numeric reading that differs from the held one restarts the clock; unavailable states neither start nor stop it. Because the clock lives in memory, a restart starts it again.
+The frozen check catches the opposite failure: a sensor that loses its link, flickers through unavailable and comes back with the same last number. The age check cannot see that. Only a numeric reading that differs from the held one restarts the clock; unavailable states neither start nor stop it. Because the clock lives in memory, a restart starts it again. The recovery hold below covers the first value after an outage, including after a restart.
 
 Heat has an extra, narrower rule. A heat command is deferred if the reading is older than the heating reading age limit (default 45 minutes, option 5 to 240), because heating from an old reading can start a unit the room no longer needs. The command is not sent, nothing is committed, and the next report decides straight away. A unit already heating keeps heating on its own. A limit at or above the general stale window has no effect.
 
 A room humidity that is unusable does not block anything; humidity becomes `unknown` and dry mode stays off.
 
 Send Now and a manual change in Hybrid still send in a blocked state, because a manual action must never silently do nothing. The command is labelled in the ledger, for example "forced on stale input".
+
+### The first value after an outage
+
+A wireless sensor that drops out and rejoins can republish the last value it cached before it left, with a fresh report time. The age check passes it (it is new), and the frozen check passes it (a reading that only just came back has not been the same for four hours). The room would then be controlled on a number that may be hours old. So the first value an input reports after an outage is treated as unconfirmed.
+
+**What counts as an outage.** The input was unavailable, unknown, missing or not a number, or it was silent for longer than its stale window: seen as a report older than the window, or as a gap longer than the window between two reports. A healthy sensor that is silent for less than its window, and a sensor that reports regularly, never enter the hold. This applies to the room temperature, the room humidity, the outside temperature and the outside humidity, each with its own stale window.
+
+**How it is seen.** From state and report events of the input entity, not from the periodic tick. An outage that starts and ends between two ticks is still seen, so the hold does not depend on a tick landing inside the outage.
+
+**Confirmation.** The first value is confirmed by the first of two things:
+
+- a second report from the sensor: its report time moves past the first value's (the value may be equal);
+- the maximum hold, the Input Recovery Hold number (default 60 minutes, 0 to 240 in steps of 5), running out. The value is then used as it is.
+
+The top of the range, 240 minutes, is the frozen-input limit: a longer hold would outlast the other guard on the same sensor. 0 switches the hold off, which is exactly the behaviour before the hold existed; every other guard is unchanged, so 0 is safe.
+
+**While the room temperature is unconfirmed.** The room sends no new command and the unit is left as it is; "leave it as it is" does not switch it off. The Comfort sensor shows "waiting for confirmed reading after outage (Xm)" and the ledger records a skipped decision. The Input Stale binary sensor stays `off`: the hold is short and expected, not a fault, so it raises no Repairs issue and no "input stale" state. It shows `recovery_pending`, `recovered_at` and `recovery_reason` instead. Offers and the shadow view are not built on the unconfirmed value. Only ClimateAdapt's own automatic commands wait. A command you send, an offer you accept, the fresh-air press and Send Now still act; Send Now is labelled "forced on unconfirmed reading after outage" in the ledger.
+
+**Replay label.** When the first value equals the last value from before the outage, `recovery_reason` is `identical to pre-outage value`; otherwise it is `first value after outage`. This is a label only: the hold, its length and its confirmation are the same. The value from before the outage is kept in memory and saved with the room's state (the last healthy or confirmed value, never an unconfirmed one).
+
+**While an outside input is unconfirmed.** The room uses exactly what it uses when that input is unavailable: the forecast or the running mean, and for the outside humidity the same fallback. The room loop is not blocked, and an unconfirmed outside reading is not added to the daily means.
+
+**Flapping.** The maximum hold is counted from the first unconfirmed value of a run of holds. A sensor that drops out again before it is confirmed starts a new hold but not a new budget, so one continuous stretch of holds never lasts longer than the maximum hold.
+
+**The frozen clock.** The frozen check is untouched. On a coordinator that kept running, an identical replay is still caught by it. After a restart or a reload the frozen clock is empty, and the hold is what catches the replay.
+
+**After a restart.** Whether an input was out is saved with the room's state, so a restart in the middle of an outage still knows it, and the first value after it is held. A restart on its own, with inputs that were healthy, adds no delay: in the settle time after setup, an entity that has not loaded yet is not counted as an outage. What cannot be seen: an outage that happened while Home Assistant itself was down and was never recorded. The first value after such an outage looks like a normal first reading, and only the existing stale, frozen and `initial_runs` checks apply.
 
 ### The outside inputs
 
@@ -371,6 +398,6 @@ The first command after setup waits until the configured outside sensors have re
 - Temperatures are Celsius only.
 - With one-way infrared there is no delivery feedback, so "the unit is in cool" means "the last command was cool".
 - Fan proof depends only on the room sensor. A room with a bad sensor position or a strong heat source may never show a drop and will always escalate to cool.
-- Memory-only state is lost at a restart: the night coast latch, the coast fan step flag, the forecast cache, the frozen-sensor clock, the occupancy clock and everything about offers (open offer, snooze, which unit an offer started). The manual hold, the fresh-air pause, the ladder's memory and the outside history are saved.
+- Memory-only state is lost at a restart: the night coast latch, the coast fan step flag, the forecast cache, the frozen-sensor clock, the pending recovery hold and when it started, the occupancy clock and everything about offers (open offer, snooze, which unit an offer started). The manual hold, the fresh-air pause, the ladder's memory and the outside history are saved.
 - Offers go to one notify service per room and handle one open offer at a time. An offer that nobody answers is not repeated until it is cancelled and the situation re-arms.
 - Not every restart-sensitive case is covered by a stored clock: after a restart the first tick waits for the outside inputs (up to 10 minutes) before it sends anything.

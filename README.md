@@ -130,6 +130,17 @@ template:
   than the room by the **Dusk Coast Outside Gap**. The old number disappears from Home Assistant by
   itself.
 
+## When a sensor comes back after an outage
+
+A wireless sensor that drops out and rejoins can republish the value it cached before it left, with
+a fresh report time. ClimateAdapt does not trust that first value. Until the sensor sends a second
+report, or the **Input Recovery Hold** runs out (default 60 minutes, 0 to 240, 0 is off), the room
+sends no new command and leaves the unit as it is. The Comfort sensor says it is waiting for a
+confirmed reading; the Input Stale binary sensor stays off and shows `recovery_pending`,
+`recovered_at` and `recovery_reason`. An outside input in this state is handled like an unavailable
+one (forecast or running mean). Your own commands, offers you accept and Send Now are never held.
+Details: [docs/how-it-works.md](docs/how-it-works.md).
+
 ## Settings most people change
 
 Open the room under **Settings -> Devices & Services -> Climate Adapt -> Configure**.
