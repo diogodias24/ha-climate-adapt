@@ -155,6 +155,18 @@ Open the room under **Settings -> Devices & Services -> Climate Adapt -> Configu
 
 Every option, with ranges and defaults, is in [docs/configuration.md](docs/configuration.md).
 
+## Heat boost
+
+A split unit controlled over IR can read warmer at its own sensor than the room sensor does, so it modulates down while the room is still short of the target. When a heat run is not getting the room anywhere (more than 1.0 K under the heat setpoint and risen less than 0.3 K in 30 minutes), ClimateAdapt sends a setpoint 0.5 K higher, and again every 30 minutes, up to a limit. When the room gets within 0.3 K of the target, the boost steps back down.
+
+- **Heat Boost** (switch per room, default on) turns it on or off.
+- **Heat Boost Max** (number per room, 0 to 3.0 K in 0.5 steps, default 2.0) is the most it may add. 0 never boosts. The unit's own maximum temperature also limits it.
+- The comfort temperature, the band and the target shown by the sensors do not change; only the setpoint sent to the unit does. The Comfort sensor's reason says when the unit is set higher ("heating to 21.0 C, unit set 22.0 C (+1.0 boost: ...)") and its `heat_boost` and `unit_setpoint` attributes show the boost and the number sent.
+- It is only used for plain heating, never for cool, fan or dry and never in a coast window.
+- The boost is not saved. After a Home Assistant restart or a reload, a heat run that is still going starts again from no boost and steps up again, 30 minutes per step.
+
+Details: [docs/how-it-works.md](docs/how-it-works.md#heat-boost).
+
 ## What you see
 
 Each room has a comfort sensor whose state is the chosen action (`off`, `heat`, `cool`, `fan` or

@@ -152,6 +152,9 @@
       "heat_dead_zone": {
         "name": "Heat Dead-Zone"
       },
+      "heat_boost_max": {
+        "name": "Heat Boost Max"
+      },
       "input_recovery_hold": {
         "name": "Input Recovery Hold"
       },
@@ -206,6 +209,9 @@
       },
       "coast_fan_step": {
         "name": "Coast Fan Step"
+      },
+      "heat_boost": {
+        "name": "Heat Boost"
       },
       "night_coast": {
         "name": "Night Coast"

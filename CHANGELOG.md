@@ -5,6 +5,21 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.13.1 - 2026-12-13
+
+### Added
+
+- **Heat boost.** A split unit that reads warmer at its own sensor than the room sensor does can modulate down while the room is still short of the target, and a one-way IR command cannot tell ClimateAdapt that it did. During a heat run, when the room is still more than 1.0 K under the heat setpoint and has risen less than 0.3 K over the last 30 minutes, ClimateAdapt now sends a setpoint 0.5 K higher than the heat setpoint, and again every 30 minutes while the room does not respond, up to the Heat Boost Max number (default 2.0 K) and the unit's own `max_temp`. When the room is within 0.3 K of the heat setpoint the boost steps back down, 0.5 K per decision tick, never under the normal setpoint.
+- Only the setpoint that is sent changes. The comfort temperature, the band, the target the sensors show and every other rule are as they were. The boost is only used for plain heating: never for cool, fan or dry, never in a night or dusk coast window, and never for a direction held by Keep Climate On.
+- Heat Boost switch per room (default on) and Heat Boost Max number per room (0 to 3.0 K in 0.5 steps, default 2.0), both saved across restarts. Switching it off, or lowering the number, brings the next decision tick down to the new limit.
+- The Comfort sensor says so in its reason ("heating to 21.0 C, unit set 22.0 C (+1.0 boost: room 18.9 C after 60 min)") and gains the attributes `heat_boost` (0 when there is none) and `unit_setpoint`. With no boost the reason is as it was.
+- The boost is not saved: after a Home Assistant restart or a reload a heat run that is still going starts again from 0 and works its way up again.
+
+### Changed
+
+- The command ledger and the log record the setpoint that was sent. The effective target the sensors publish stays the heat setpoint without the boost.
+- A change to the unit that ClimateAdapt did not make, or a mode change, ends the boost together with the run (the existing manual-change rules are unchanged).
+
 ## 2026.12.06.1 - 2026-12-06
 
 ### Added

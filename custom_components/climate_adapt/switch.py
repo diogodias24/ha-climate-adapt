@@ -36,6 +36,7 @@ async def async_setup_entry(
             ClimateAdaptCoastFanStepSwitch(coordinator, entry),
             ClimateAdaptFreshAirSwitch(coordinator, entry),
             ClimateAdaptMorningCoolingSwitch(coordinator, entry),
+            ClimateAdaptHeatBoostSwitch(coordinator, entry),
         ]
     )
 
@@ -357,3 +358,36 @@ class ClimateAdaptMorningCoolingSwitch(
     async def async_turn_off(self, **_kwargs: Any) -> None:
         """Turn morning cooling off; read at the next evaluation, nothing is sent."""
         await self.coordinator.async_set_fresh_air(morning_cooling_enabled=False)
+
+
+class ClimateAdaptHeatBoostSwitch(
+    CoordinatorEntity[ClimateAdaptCoordinator], SwitchEntity
+):
+    """Switch for the heat boost: raise the setpoint sent when the room does not follow."""
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:fire-circle"
+    _attr_translation_key = "heat_boost"
+
+    def __init__(
+        self,
+        coordinator: ClimateAdaptCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_heat_boost"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def is_on(self) -> bool:
+        """Return the current state."""
+        return bool(self.coordinator.heat_boost_enabled)
+
+    async def async_turn_on(self, **_kwargs: Any) -> None:
+        """Turn the boost on; read at the next evaluation, nothing is sent."""
+        await self.coordinator.async_set_heat_boost(enabled=True)
+
+    async def async_turn_off(self, **_kwargs: Any) -> None:
+        """Turn the boost off; the next evaluation sends the unboosted setpoint."""
+        await self.coordinator.async_set_heat_boost(enabled=False)

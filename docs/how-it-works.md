@@ -120,6 +120,25 @@ There is one early exit: when it is mild outside, the latch is released once the
 
 Heat is first in the ladder and night coast never blocks it: in a coast window the heat dead-zone does not apply, and a room under the band's low edge is never coasting.
 
+### Heat boost
+
+Some split units read warmer at their own sensor than the room sensor does. The unit then decides it is warm enough and modulates down, while the room is still under the target. The command is one-way IR, so ClimateAdapt cannot ask the unit; it can only change the setpoint it sends.
+
+The heat boost does that, and only that. During a heat run, every 30 minutes (and no sooner than 30 minutes after the run started or after the last step), if
+
+- the room is more than 1.0 K under the heat setpoint, and
+- the room has risen less than 0.3 K since the start of that window (the latest reading minus the earliest reading in the window, so a sensor that jitters by a few tenths does not hide a flat room),
+
+the sent setpoint goes up by 0.5 K. That repeats every 30 minutes while the room does not respond, up to the Heat Boost Max number (default 2.0 K) and the unit's own maximum temperature. When the unit's maximum is lower, what is stored is what is sent, so the boost shown is never more than the unit got.
+
+Back off: from the moment the room is within 0.3 K of the heat setpoint the boost goes down 0.5 K per decision tick, never under the plain heat setpoint. Between 1.0 K and 0.3 K under the setpoint the boost is held. Every step, up or down, restarts the 30-minute timer.
+
+What does not change: the comfort temperature, the band, the heat setpoint, and the target the Comfort sensor and the effective-target entities show. The boost is only the number in the command (the command ledger shows it). It is read from the room temperature alone, so nothing outside the room (no outside temperature, no humidity) decides it.
+
+When it is not used: for cool, fan and dry; in a night or dusk coast window; for a direction that Keep Climate On holds while the unit is left in fan or dry; while the room is switched off in ClimateAdapt; and while a reading is stale, unconfirmed after an outage or frozen (such a tick leaves the boost where it is, and a limit that was lowered still applies). A forced command (Send Now) and an arrival send the current level again and do not step it.
+
+The boost ends, and the next run starts at 0, when the run ends (the unit stops heating, or the decision is no longer plain heat), when the integration's mode or the HVAC Mode select changes, and when someone else changes the unit (the manual-change pause is as before). The boost is not saved: after a restart or a reload a heat run that is still going starts again from 0 and steps up again, so the first 30 minutes after a restart are sent at the plain setpoint.
+
 ### Sun load
 
 If a room has a Sun on window entity set in its options (a `binary_sensor` or `input_boolean`), a room that is over the cooling start while that entity is `on` skips the fan stage and cools at once. ClimateAdapt does not decide whether the sun is on the window; whatever sets the entity does (see [Inputs](../README.md#inputs)). `off`, a missing entity, `unavailable` or `unknown` means no sun load: the signal can only bring cooling forward, never hold it back. A room without the entity never has sun load. The Comfort sensor shows it as `heat_load` and `heat_load_inputs`.
