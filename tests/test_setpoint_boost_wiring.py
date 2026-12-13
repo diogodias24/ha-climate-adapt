@@ -580,18 +580,18 @@ class TestOwnCommandAndManualChange:
         sent = calls[-1]
         assert heq(sent.data["temperature"]) == 22.0
         # The unit echoes the boosted setpoint under the context the command used.
-        hass.states.async_set(
-            CLIMATE,
-            unit_mode(),
-            {**FULL_UNIT, "temperature": sent.data["temperature"]},
-            context=sent.context,
-        )
+        echoed = {**FULL_UNIT, "temperature": sent.data["temperature"]}
+        hass.states.async_set(CLIMATE, unit_mode(), echoed, context=sent.context)
         await hass.async_block_till_done()
         assert not live.manual_override_active()
         assert live.last_external_change is None
         assert lvl(live) == 1.0
-        await run(hass, live, calls, freezer, [19.0])
-        assert heq(calls[-1].data["temperature"]) == 22.0
+        # The next tick sees the unit still showing that setpoint, as a real unit does,
+        # so the climb goes on from 22.0 instead of a cooldown or a restart.
+        sent_next = await run(hass, live, calls, freezer, [19.0], attrs=echoed)
+        assert sent_next == [22.5]
+        assert lvl(live) == 1.5
+        assert not live.manual_override_active()
 
     async def test_the_same_value_from_the_user_is_a_manual_change_and_resets_it(
         self, hass, live, calls, freezer
