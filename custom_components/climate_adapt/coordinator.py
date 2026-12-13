@@ -165,7 +165,6 @@ from .fresh_air import (
     morning_comfort_temperature,
     parse_clock,
 )
-from .heat_boost import MOVED_RESET, BoostState, BoostStep, boosted_reason, step_boost
 from .heat_load import NO_HEAT_LOAD, HeatLoad, read_heat_load
 from .input_recovery import (
     DEFAULT_RECOVERY_HOLD_MINUTES,
@@ -221,6 +220,16 @@ from .outcome import (
     divergence_minutes,
     step_actuation,
     unit_matches,
+)
+from .setpoint_boost import (
+    COOL,
+    HEAT,
+    MOVED_RESET,
+    NONE,
+    BoostState,
+    BoostStep,
+    boosted_reason,
+    step_boost,
 )
 
 if TYPE_CHECKING:
@@ -414,14 +423,14 @@ def resolve_entry_option(entry: ConfigEntry, spec: OptionSpec) -> tuple[Any, str
 
 
 def _boost_limit(value: float) -> float:
-    """A heat boost limit on the number's step."""
+    """A setpoint boost limit on the number's step."""
     return round(round(value / BOOST_STEP_C) * BOOST_STEP_C, 1)
 
 
-def _max_temp_of(climate_state: Any) -> float | None:
-    """The unit's own highest setpoint, or None when it does not report a usable one."""
+def _unit_bound(climate_state: Any, attribute: str) -> float | None:
+    """The unit's own `max_temp` or `min_temp`, or None when it reports no usable one."""
     try:
-        value = float(climate_state.attributes.get("max_temp"))
+        value = float(climate_state.attributes.get(attribute))
     except (TypeError, ValueError):
         return None
     return value if math.isfinite(value) else None
@@ -601,10 +610,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # Heat starts only this many K under the band's low edge. Per
         # room, stored like the night coast settings; read at the next evaluation.
         self.heat_dead_zone = DEFAULT_HEAT_DEAD_ZONE_C
-        # Heat boost: the switch and the limit are stored per room; the level
+        # Setpoint boost: the switch and the limit are stored per room; the level
         # itself is run state and is deliberately not (a restart is a new run).
-        self.heat_boost_enabled = True
-        self.heat_boost_max = BOOST_MAX_C
+        self.setpoint_boost_enabled = True
+        self.setpoint_boost_max = BOOST_MAX_C
         self._boost = BoostState()
         # Signed shift of Tc in K asked for by an outside automation. Memory only:
         # never stored, so a restart or a reload is 0 (pure ClimateAdapt).
@@ -948,7 +957,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._load_dusk_coast(stored)
             self._load_coast_fan(stored)
             self._load_heat_dead_zone(stored)
-            self._load_heat_boost(stored)
+            self._load_setpoint_boost(stored)
             self._load_recovery(stored)
             self._load_fresh_air(stored)
             self.hvac_mode = stored.get("hvac_mode", DEFAULT_HVAC_MODE)
@@ -1105,13 +1114,13 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             1,
         )
 
-    def _load_heat_boost(self, stored: dict[str, Any]) -> None:
-        """Restore the heat boost switch and limit: a missing key is the default."""
-        enabled = stored.get("heat_boost_enabled", True)
-        self.heat_boost_enabled = enabled if isinstance(enabled, bool) else True
-        self.heat_boost_max = _boost_limit(
+    def _load_setpoint_boost(self, stored: dict[str, Any]) -> None:
+        """Restore the setpoint boost switch and limit: a missing key is the default."""
+        enabled = stored.get("setpoint_boost_enabled", True)
+        self.setpoint_boost_enabled = enabled if isinstance(enabled, bool) else True
+        self.setpoint_boost_max = _boost_limit(
             clamp_setting(
-                stored.get("heat_boost_max"),
+                stored.get("setpoint_boost_max"),
                 BOOST_LIMIT_MIN_C,
                 BOOST_LIMIT_MAX_C,
                 BOOST_MAX_C,
@@ -1207,18 +1216,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.data = self.build_state()
         self.async_update_listeners()
 
-    async def async_set_heat_boost(
+    async def async_set_setpoint_boost(
         self, *, enabled: bool | None = None, limit: float | None = None
     ) -> None:
-        """Change the heat boost switch or limit. Saves and republishes; sends nothing.
+        """Change the setpoint boost switch or limit. Saves and republishes; sends nothing.
 
         Read at the next decision tick, which sends the lower setpoint when the
         level is now over the limit.
         """
         if enabled is not None:
-            self.heat_boost_enabled = bool(enabled)
+            self.setpoint_boost_enabled = bool(enabled)
         if limit is not None:
-            self.heat_boost_max = _boost_limit(
+            self.setpoint_boost_max = _boost_limit(
                 min(BOOST_LIMIT_MAX_C, max(BOOST_LIMIT_MIN_C, float(limit)))
             )
         await self.async_save()
@@ -1395,8 +1404,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
-                "heat_boost_enabled": self.heat_boost_enabled,
-                "heat_boost_max": self.heat_boost_max,
+                "setpoint_boost_enabled": self.setpoint_boost_enabled,
+                "setpoint_boost_max": self.setpoint_boost_max,
                 "recovery_hold_minutes": self.recovery_hold_minutes,
                 "input_recovery": self._recovery_to_store(),
                 "fresh_air_enabled": self.fresh_air_enabled,
@@ -4124,7 +4133,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             coast=coast,
         )
         decision = self._apply_selector(decide(inp, state), state, inp)
-        boost, unit_setpoint, decision = self._plan_heat_boost(
+        boost, unit_setpoint, decision = self._plan_setpoint_boost(
             decision,
             inp,
             climate_state,
@@ -4152,7 +4161,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         )
         return evaluation
 
-    def _plan_heat_boost(
+    def _plan_setpoint_boost(
         self,
         decision: Decision,
         inp: DecisionInputs,
@@ -4165,47 +4174,50 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """Return the boost for this tick, the setpoint to send, and the decision to show.
 
         Changes no state: the step is committed with the evaluation. `decision.setpoint`
-        is never touched, only the reason sentence when the unit is set higher. Only the
-        plain heat branch of a live room is ever boosted; a held direction, a coast
-        window, every other action and a room switched off in the integration end the
-        run. A view that does not act shows the committed level and moves nothing.
+        is never touched, only the reason sentence when the unit is set off it. Only the
+        plain heat branch (row 1) and the cool branch (row 3) of a live room are ever
+        boosted, a coast window included: the coast decides whether a run starts, the
+        boost only acts on one that is active. A held direction, fan, dry, off and a
+        room switched off in the integration end the run. A view that does not act
+        shows the committed level and moves nothing.
         """
         sent = decision.setpoint if decision.action in (ACTION_HEAT, ACTION_COOL) else None
-        heating = (
-            not shadow
-            and decision.action == ACTION_HEAT
-            and decision.row == 1
-            and decision.setpoint is not None
-            and not (decision.coast is not None and decision.coast.window)
-        )
+        direction = NONE
+        if not shadow and decision.setpoint is not None:
+            if decision.action == ACTION_HEAT and decision.row == 1:
+                direction = HEAT
+            elif decision.action == ACTION_COOL and decision.row == 3:
+                direction = COOL
         committed = self._boost
-        if not heating or decision.setpoint is None:
-            moved = MOVED_RESET if acts and committed.level > 0 else None
+        if direction == NONE or decision.setpoint is None:
+            moved = MOVED_RESET if acts and committed.level != 0 else None
             return BoostStep(BoostState(), moved), sent, decision
         if acts:
             boost = step_boost(
                 committed,
                 now=inp.now,
-                heating=True,
+                direction=direction,
                 may_step=may_step,
                 fresh=self._boost_reading_fresh(inp.now),
                 room=inp.room_temp,
-                heat_setpoint=decision.setpoint,
-                limit=self.heat_boost_limit,
-                max_temp=_max_temp_of(climate_state),
+                setpoint=decision.setpoint,
+                limit=self.setpoint_boost_limit,
+                bound=_unit_bound(
+                    climate_state, "max_temp" if direction == HEAT else "min_temp"
+                ),
                 step=inp.step,
                 key=f"{self.mode}/{self.hvac_mode}",
             )
         else:
             boost = BoostStep(committed)
         level = boost.level
-        if level <= 0:
+        if level == 0:
             return boost, sent, decision
         unit_setpoint = round(decision.setpoint + level, 6)
         started = boost.state.run_start or inp.now
         reason = boosted_reason(
             decision.reason,
-            heat_setpoint=decision.setpoint,
+            setpoint=decision.setpoint,
             unit_setpoint=unit_setpoint,
             level=level,
             room=inp.room_temp,
@@ -4214,18 +4226,21 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         return boost, unit_setpoint, replace(decision, reason=reason)
 
     @property
-    def heat_boost_limit(self) -> float:
+    def setpoint_boost_limit(self) -> float:
         """The most the boost may add now: the number, or 0 with the switch off."""
-        return self.heat_boost_max if self.heat_boost_enabled else 0.0
+        return self.setpoint_boost_max if self.setpoint_boost_enabled else 0.0
 
     def _boost_reading_fresh(self, now: datetime) -> bool:
         """Whether the room reading may count towards a boost step.
 
-        A stale, frozen or unconfirmed reading never gets this far on a tick of the
-        loop (its own gates refuse it); this keeps the boost from stepping on one
-        if a gate is ever loosened.
+        Heat is never sent on a reading older than `heat_stale_minutes`, so a heat tick
+        that gets this far already has one. A cool tick has no such cut, so the boost
+        applies the same limit to both: a quiet sensor must not read as "the room did
+        not respond". A blocked (stale, frozen, unconfirmed) reading never counts.
         """
-        return not self.evaluate_input_freshness(now)["blocked"]
+        status = self.evaluate_input_freshness(now)
+        age = status["age_minutes"]
+        return (not status["blocked"]) and age is not None and age <= self.heat_stale_minutes
 
     def _held_until(self, now: datetime) -> tuple[datetime | None, str]:
         """Return when `_may_decide` next allows a tick, and which gate says so."""
@@ -4355,7 +4370,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "action": decision.action if decision else None,
             "setpoint": decision.setpoint if decision else None,
             "unit_setpoint": evaluation.unit_setpoint if evaluation else None,
-            "heat_boost": (
+            "setpoint_boost": (
                 evaluation.boost.level
                 if evaluation is not None and evaluation.boost is not None
                 else 0.0
@@ -4485,7 +4500,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self._boost = boost.state
         if boost.state.level != before:
             _LOGGER.info(
-                "Heat boost for %s: %s -> %s K (%s), unit set %s",
+                "Setpoint boost for %s: %s -> %s K (%s), unit set %s",
                 self.climate_entity,
                 before,
                 boost.state.level,
@@ -4749,7 +4764,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """Send the one command a ladder decision calls for, if any.
 
         `unit_setpoint` is what goes in the command when it differs from the
-        decision's own setpoint: the heat boost raises the number sent and
+        decision's own setpoint: the setpoint boost moves the number sent and
         nothing the ladder decided.
         """
         action = decision.action
@@ -5205,9 +5220,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
-                "heat_boost_enabled": self.heat_boost_enabled,
-                "heat_boost_max": self.heat_boost_max,
-                "heat_boost": self._boost.level,
+                "setpoint_boost_enabled": self.setpoint_boost_enabled,
+                "setpoint_boost_max": self.setpoint_boost_max,
+                "setpoint_boost": self._boost.level,
                 "comfort_offset": self.comfort_offset,
                 "fresh_air": self._fresh_air_view(now),
                 "morning_cooling": self._morning_view(now),

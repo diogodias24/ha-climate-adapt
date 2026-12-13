@@ -241,6 +241,8 @@ async def test_a_drifting_target_settles_on_a_half_step_instead_of_hunting_a_who
     """
     coord.mode = "hybrid"
     coord.target_temp = PINNED_TC
+    # The room stays flat in this drive, which is what the setpoint boost reacts to.
+    coord.setpoint_boost_enabled = False
     setpoints = await _drive(
         hass,
         coord,

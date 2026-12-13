@@ -150,7 +150,7 @@ async def async_setup_entry(
                 for spec in (*NIGHT_COAST_NUMBERS, *DUSK_COAST_NUMBERS, *COAST_FAN_NUMBERS)
             ),
             ClimateAdaptHeatDeadZone(coordinator, entry),
-            ClimateAdaptHeatBoostMax(coordinator, entry),
+            ClimateAdaptSetpointBoostMax(coordinator, entry),
             ClimateAdaptInputRecoveryHold(coordinator, entry),
             ClimateAdaptComfortOffset(coordinator, entry),
             ClimateAdaptFreshAirMinutes(coordinator, entry),
@@ -421,8 +421,8 @@ class ClimateAdaptMorningCoolStart(
         await self.coordinator.async_set_fresh_air(morning_cool_start=clamped)
 
 
-class ClimateAdaptHeatBoostMax(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
-    """The most the heat boost may add to the setpoint sent to the unit."""
+class ClimateAdaptSetpointBoostMax(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
+    """The most the setpoint boost may move the setpoint sent to the unit, either way."""
 
     _attr_has_entity_name = True
     _attr_mode = NumberMode.BOX
@@ -430,8 +430,8 @@ class ClimateAdaptHeatBoostMax(CoordinatorEntity[ClimateAdaptCoordinator], Numbe
     _attr_native_max_value = BOOST_LIMIT_MAX_C
     _attr_native_step = BOOST_STEP_C
     _attr_native_unit_of_measurement = UnitOfTemperature.KELVIN
-    _attr_icon = "mdi:thermometer-plus"
-    _attr_translation_key = "heat_boost_max"
+    _attr_icon = "mdi:thermometer-chevron-up"
+    _attr_translation_key = "setpoint_boost_max"
 
     def __init__(
         self,
@@ -440,14 +440,14 @@ class ClimateAdaptHeatBoostMax(CoordinatorEntity[ClimateAdaptCoordinator], Numbe
     ) -> None:
         """Initialize."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{entry.entry_id}_heat_boost_max"
+        self._attr_unique_id = f"{entry.entry_id}_setpoint_boost_max"
         self._attr_device_info = device_info(entry)
 
     @property
     def native_value(self) -> float:
         """Return the current value."""
-        return float(self.coordinator.heat_boost_max)
+        return float(self.coordinator.setpoint_boost_max)
 
     async def async_set_native_value(self, value: float) -> None:
         """Store the value, clamped into range; the next evaluation applies it."""
-        await self.coordinator.async_set_heat_boost(limit=value)
+        await self.coordinator.async_set_setpoint_boost(limit=value)
