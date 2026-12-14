@@ -106,6 +106,21 @@ FAN_SPEED = "high"
 
 HEAT_SETPOINT_BELOW_TC = 0.5
 COOL_SETPOINT_ABOVE_TC = 0.5
+
+# Setpoint boost (see ``setpoint_boost``): only the setpoint SENT to the unit is moved, never
+# what this ladder decides. After BOOST_WAIT_MINUTES of a heat or cool run, a room still
+# more than BOOST_GAP_C short of the setpoint that has moved less than BOOST_MIN_RISE_C
+# towards it over the window gets BOOST_STEP_C more (up on heat, down on cool), up to
+# BOOST_MAX_C (the default of the user's number, range BOOST_LIMIT_MIN_C-BOOST_LIMIT_MAX_C).
+# Within BOOST_BACKOFF_C of the setpoint it steps back towards it.
+BOOST_WAIT_MINUTES = 30.0
+BOOST_GAP_C = 1.0
+BOOST_MIN_RISE_C = 0.3
+BOOST_STEP_C = 0.5
+BOOST_BACKOFF_C = 0.3
+BOOST_MAX_C = 2.0
+BOOST_LIMIT_MIN_C = 0.0
+BOOST_LIMIT_MAX_C = 3.0
 DRY_STOP_BELOW_TC = 0.5
 
 # Outside this much under the room is "outside cooler": the `outside_cooler`

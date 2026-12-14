@@ -5,6 +5,21 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.13.1 - 2026-12-13
+
+### Added
+
+- **Setpoint boost.** A split unit that reads closer to its own target at its own sensor than the room sensor does can modulate down while the room is still short of the target, and a one-way IR command cannot tell ClimateAdapt that it did. During a heat or cool run, when the room is still more than 1.0 K short of the setpoint and has moved less than 0.3 K towards it over the last 30 minutes, ClimateAdapt now sends a setpoint 0.5 K further on: higher on a heat run, lower on a cool run. It does so again every 30 minutes while the room does not respond, up to the Setpoint boost max number (default 2.0 K) and the unit's own `max_temp` (heat) or `min_temp` (cool). When the room is within 0.3 K of the setpoint the boost steps back towards it, 0.5 K per decision tick, never past the normal setpoint.
+- Only the setpoint that is sent changes. The comfort temperature, the band, the target the sensors show and every other rule are as they were. The boost acts on a run that is already going and never starts one, so the night and dusk coast rules decide whether a run starts exactly as before; a heat or cool run inside a coast window is boosted like any other. It is never used for fan or dry, and never for a direction held by Keep Climate On.
+- Setpoint boost switch per room (default on) and Setpoint boost max number per room (0 to 3.0 K in 0.5 steps, default 2.0), one of each for both directions, both saved across restarts. Switching it off, or lowering the number, brings the next decision tick to the new limit.
+- The Comfort sensor says so in its reason ("heating to 21.0 C, unit set 22.0 C (+1.0 boost: room 18.9 C after 60 min)", "cooling to 23.5 C, unit set 22.5 C (-1.0 boost: ...)") and gains the attributes `setpoint_boost` (signed: positive on heat, negative on cool, 0 when there is none) and `unit_setpoint`. With no boost the reason is as it was.
+- The boost is not saved: after a Home Assistant restart or a reload a run that is still going starts again from 0 and works its way up again.
+
+### Changed
+
+- The command ledger and the log record the setpoint that was sent. The effective target the sensors publish stays the heat setpoint without the boost.
+- A change to the unit that ClimateAdapt did not make, or a mode change, ends the boost together with the run (the existing manual-change rules are unchanged).
+
 ## 2026.12.06.1 - 2026-12-06
 
 ### Added

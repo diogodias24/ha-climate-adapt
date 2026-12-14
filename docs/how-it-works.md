@@ -120,6 +120,27 @@ There is one early exit: when it is mild outside, the latch is released once the
 
 Heat is first in the ladder and night coast never blocks it: in a coast window the heat dead-zone does not apply, and a room under the band's low edge is never coasting.
 
+### Setpoint boost
+
+Some split units read closer to their own target at their own sensor than the room sensor does. The unit then decides it is warm (or cool) enough and modulates down, while the room is still short of the target. The command is one-way IR, so ClimateAdapt cannot ask the unit; it can only change the setpoint it sends.
+
+The setpoint boost does that, and only that. During a heat or cool run, every 30 minutes (and no sooner than 30 minutes after the run started or after the last step), if
+
+- the room is more than 1.0 K short of the setpoint (under the heat setpoint, or over the cool setpoint), and
+- the room has moved less than 0.3 K towards it since the start of that window (the latest reading minus the earliest reading in the window, so a sensor that jitters by a few tenths does not hide a flat room),
+
+the sent setpoint moves 0.5 K further on: up on heat, down on cool. That repeats every 30 minutes while the room does not respond, up to the Setpoint boost max number (default 2.0 K) and the unit's own maximum (heat) or minimum (cool) temperature. When the unit's limit is nearer, what is stored is what is sent, so the boost shown is never more than the unit got.
+
+Back off: from the moment the room is within 0.3 K of the setpoint the boost goes back 0.5 K per decision tick, never past the plain setpoint. Between 1.0 K and 0.3 K short of the setpoint the boost is held. Every step, up or down, restarts the 30-minute timer.
+
+What does not change: the comfort temperature, the band, the heat and cool setpoints, and the target the Comfort sensor and the effective-target entities show. The boost is only the number in the command (the command ledger shows it). It is read from the room temperature alone, so nothing outside the room (no outside temperature, no humidity) decides it. The Comfort sensor reports it signed: `setpoint_boost` is positive on a heat run, negative on a cool run, and the reason reads "unit set 22.0 C (+1.0 boost ...)" or "unit set 22.5 C (-1.0 boost ...)".
+
+Coast: the boost acts on a run that is already going and never starts one, so the night and dusk coast rules decide whether a run starts exactly as before, and a heat or cool run inside a coast window is boosted like any other.
+
+When it is not used: for fan and dry (they send no temperature that changes the unit's output); for a direction that Keep Climate On holds while the unit is left in fan or dry; while the room is switched off in ClimateAdapt; and while a reading is older than the heat stale limit, unconfirmed after an outage or frozen (such a tick leaves the boost where it is, and a limit that was lowered still applies). A forced command (Send Now) and an arrival send the current level again and do not step it.
+
+The boost ends, and the next run starts at 0, when the run ends (the unit stops, or the decision is no longer the plain heat or cool one), when the integration's mode or the HVAC Mode select changes, and when someone else changes the unit (the manual-change pause is as before). The boost is not saved: after a restart or a reload a run that is still going starts again from 0 and steps again, so the first 30 minutes after a restart are sent at the plain setpoint.
+
 ### Sun load
 
 If a room has a Sun on window entity set in its options (a `binary_sensor` or `input_boolean`), a room that is over the cooling start while that entity is `on` skips the fan stage and cools at once. ClimateAdapt does not decide whether the sun is on the window; whatever sets the entity does (see [Inputs](../README.md#inputs)). `off`, a missing entity, `unavailable` or `unknown` means no sun load: the signal can only bring cooling forward, never hold it back. A room without the entity never has sun load. The Comfort sensor shows it as `heat_load` and `heat_load_inputs`.
