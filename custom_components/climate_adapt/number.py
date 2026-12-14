@@ -18,7 +18,7 @@ from .comfort import (
     HEAT_DEAD_ZONE_MIN_C,
     HEAT_DEAD_ZONE_STEP_C,
 )
-from .const import DOMAIN, MODE_AUTO, device_info
+from .const import DOMAIN, MODE_AUTO, TARGET_TEMP_MAX_C, TARGET_TEMP_MIN_C, device_info
 from .coordinator import ClimateAdaptCoordinator
 from .decision import BOOST_LIMIT_MAX_C, BOOST_LIMIT_MIN_C, BOOST_STEP_C
 from .fresh_air import (
@@ -163,8 +163,8 @@ class ClimateAdaptTargetTemp(CoordinatorEntity[ClimateAdaptCoordinator], NumberE
     """Number entity for target temperature."""
 
     _attr_has_entity_name = True
-    _attr_native_min_value = 18.0
-    _attr_native_max_value = 30.0
+    _attr_native_min_value = TARGET_TEMP_MIN_C
+    _attr_native_max_value = TARGET_TEMP_MAX_C
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_mode = NumberMode.BOX
     _attr_icon = "mdi:thermometer"

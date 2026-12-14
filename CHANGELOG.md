@@ -5,6 +5,17 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.14.1 - 2026-12-14
+
+### Fixed
+
+- **The comfort offset is saved across a Home Assistant restart or a reload.** It was held in memory only, so every room's Comfort offset number was back at 0.0 after a restart. It is now saved with the room's other settings (the same store as Heat boost max and the rest) and read back before the first decision tick, so the first decision already uses it. With nothing saved it stays 0; a saved value outside -3.0 to +3.0 is clamped and one that cannot be read is 0.
+- A saved Auto/Hybrid mode, HVAC mode, target temperature or on/off flag that is garbled (not one of the values the entity offers) now falls back to its default when it is read back instead of being taken as it is. The target temperature's limits (18-30 C) are shared between the number and the restore.
+
+### Audit
+
+Every runtime number, switch and select was checked for a restart or reload round trip. Only the comfort offset did not come back; the rest did and now have a test each.
+
 ## 2026.12.13.1 - 2026-12-13
 
 ### Added

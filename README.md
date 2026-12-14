@@ -63,8 +63,8 @@ the integration, in your own automations, and passed in through two plain inputs
   sun shines on the room's window. While it is on, the room skips the fan stage and cools at once.
 
 An automation that raises the Office's comfort target while there is surplus energy (the sensor
-and the thresholds are examples). The offset is in memory only and is 0 after a restart, so the
-automation also re-applies it when Home Assistant starts:
+and the thresholds are examples). The offset is saved with the room and survives a restart, so the
+automation also re-checks it when Home Assistant starts, in case the surplus ended meanwhile:
 
 ```yaml
 alias: "Office: warmer comfort target on surplus energy"

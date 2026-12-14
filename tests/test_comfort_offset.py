@@ -4,9 +4,9 @@
 One number per room, -3.0..+3.0 K in 0.5 steps, default 0.0. Positive is a warmer
 target (more heat), negative a cooler one (more cool). The shift is applied to Tc after
 the adaptive value and the morning cooling start, so every band edge moves with it, and
-it never pushes Tc past the comfort limits (21.0..25.5). It is kept in memory only: a
-restart or a reload is pure ClimateAdapt again. In a night or dusk coast window it is
-not applied at all. Setting it sends nothing and is not a manual change; the next
+it never pushes Tc past the comfort limits (21.0..25.5). It is saved with the room, so
+a restart or a reload keeps it (see test_tunables_restore.py). In a night or dusk coast
+window it is not applied at all. Setting it sends nothing and is not a manual change; the next
 normal tick decides.
 
 Hybrid tests pin Tc to the target: band [Tc - 2.0, Tc + 1.5], cooling starts over
@@ -400,7 +400,6 @@ class TestTheNumberEntity:
         with (
             patch.object(coordinator, "async_on_manual_change", AsyncMock()) as manual,
             patch.object(coordinator, "make_decision", AsyncMock()) as tick,
-            patch.object(coordinator, "async_save", AsyncMock()) as save,
         ):
             await hass.services.async_call(
                 "number", "set_value", {"entity_id": NUMBER, "value": -1.5}, blocking=True
@@ -411,7 +410,6 @@ class TestTheNumberEntity:
         assert calls == []
         manual.assert_not_called()
         tick.assert_not_called()
-        save.assert_not_called()
         assert coordinator.manual_override_until is None
         assert coordinator.last_adaptation == before
 
@@ -452,43 +450,14 @@ class TestTheNumberEntity:
         assert float(hass.states.get(NUMBER).state) == 0.0
 
     @pytest.mark.asyncio
-    async def test_a_reload_resets_it_to_zero(
-        self, hass: HomeAssistant, mock_config_entry
-    ) -> None:
-        await _setup(hass, mock_config_entry)
-        await hass.services.async_call(
-            "number", "set_value", {"entity_id": NUMBER, "value": 2.0}, blocking=True
-        )
-        assert float(hass.states.get(NUMBER).state) == 2.0
-        await hass.config_entries.async_reload(mock_config_entry.entry_id)
-        await hass.async_block_till_done()
-        coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]
-        assert coordinator.comfort_offset == 0.0
-        assert float(hass.states.get(NUMBER).state) == 0.0
-
-    @pytest.mark.asyncio
-    async def test_it_is_never_written_to_the_store(
+    async def test_setting_it_writes_it_to_the_store(
         self, hass: HomeAssistant, mock_config_entry
     ) -> None:
         await _setup(hass, mock_config_entry)
         coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]
-        await coordinator.async_set_comfort_offset(2.0)
         with patch.object(coordinator.store, "async_save", AsyncMock()) as save:
-            await coordinator.async_save()
-        stored = save.call_args.args[0]
-        assert not any("offset" in key for key in stored)
-
-    @pytest.mark.asyncio
-    async def test_a_store_holding_an_offset_does_not_restore_it(
-        self, hass: HomeAssistant, mock_config_entry
-    ) -> None:
-        # Belt and braces: even a hand-edited store cannot bring an offset back.
-        await _setup(hass, mock_config_entry)
-        coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]
-        stored = {"enabled": True, "comfort_offset": 2.0}
-        with patch.object(coordinator.store, "async_load", AsyncMock(return_value=stored)):
-            await coordinator.async_setup()
-        assert coordinator.comfort_offset == 0.0
+            await coordinator.async_set_comfort_offset(2.0)
+        assert save.call_args.args[0]["comfort_offset"] == 2.0
 
     @pytest.mark.asyncio
     async def test_diagnostics_report_it(self, hass: HomeAssistant, mock_config_entry) -> None:

@@ -39,6 +39,8 @@ MAX_MANUAL_COOLDOWN_MINUTES = 480
 
 DEFAULT_NAME = "Climate Adapt"
 DEFAULT_TARGET_TEMP = 25.0
+TARGET_TEMP_MIN_C = 18.0
+TARGET_TEMP_MAX_C = 30.0
 DEFAULT_ADAPTATION_INTERVAL = 15
 
 # How old the temperature input may be before the loop refuses to act on it.
