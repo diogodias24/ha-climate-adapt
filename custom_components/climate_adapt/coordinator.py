@@ -120,6 +120,8 @@ from .const import (
     STARTUP_SEED_TIMEOUT_MINUTES,
     STARTUP_SETTLE_SECONDS,
     STORAGE_VERSION,
+    TARGET_TEMP_MAX_C,
+    TARGET_TEMP_MIN_C,
 )
 from .decision import (
     ACTION_COOL,
@@ -447,6 +449,11 @@ def _hours_minutes(minutes: float) -> str:
     return f"{whole // 60}h{whole % 60:02d}m"
 
 
+def _snap_comfort_offset(value: float) -> float:
+    """A comfort offset on its step grid; `+ 0.0` turns a -0.0 into 0.0."""
+    return round(value / COMFORT_OFFSET_STEP_C) * COMFORT_OFFSET_STEP_C + 0.0
+
+
 def _parse_stored_time(value: Any) -> datetime | None:
     """Return a stored ISO timestamp as a datetime, or None if unusable.
 
@@ -615,8 +622,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.setpoint_boost_enabled = True
         self.setpoint_boost_max = BOOST_MAX_C
         self._boost = BoostState()
-        # Signed shift of Tc in K asked for by an outside automation. Memory only:
-        # never stored, so a restart or a reload is 0 (pure ClimateAdapt).
+        # Signed shift of Tc in K asked for by an outside automation. Stored per
+        # room like the other numbers, so a restart or a reload keeps it.
         self.comfort_offset = 0.0
         # After the user opens the room to fresh air the unit is not
         # restarted for `fresh_air_minutes`. The end is stored, so a restart
@@ -945,22 +952,34 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                     "as DISABLED (nothing is commanded until it is switched on)",
                     self.climate_entity,
                 )
-            self.enabled = bool(stored.get("enabled", False))
+            self.enabled = stored.get("enabled") is True
             self.target_temp = round_half(
-                float(stored.get("target_temp", DEFAULT_TARGET_TEMP))
+                clamp_setting(
+                    stored.get("target_temp"),
+                    TARGET_TEMP_MIN_C,
+                    TARGET_TEMP_MAX_C,
+                    DEFAULT_TARGET_TEMP,
+                )
             )
-            self.mode = stored.get("mode", DEFAULT_MODE)
+            mode = stored.get("mode")
+            self.mode = mode if mode in (MODE_AUTO, MODE_HYBRID) else DEFAULT_MODE
             _LOGGER.debug("Loaded mode from storage: %s", self.mode)
-            self.keep_climate_on = bool(stored.get("keep_climate_on", False))
-            self.dry_mode_enabled = bool(stored.get("dry_mode_enabled", False))
+            self.keep_climate_on = stored.get("keep_climate_on") is True
+            self.dry_mode_enabled = stored.get("dry_mode_enabled") is True
             self._load_night_coast(stored)
             self._load_dusk_coast(stored)
             self._load_coast_fan(stored)
             self._load_heat_dead_zone(stored)
+            self._load_comfort_offset(stored)
             self._load_setpoint_boost(stored)
             self._load_recovery(stored)
             self._load_fresh_air(stored)
-            self.hvac_mode = stored.get("hvac_mode", DEFAULT_HVAC_MODE)
+            hvac_mode = stored.get("hvac_mode")
+            self.hvac_mode = (
+                hvac_mode
+                if hvac_mode in (HVAC_MODE_COOL, HVAC_MODE_HEAT, HVAC_MODE_HEAT_COOL)
+                else DEFAULT_HVAC_MODE
+            )
             restored_direction = stored.get("resolved_mode")
             # None, from an unusable value, means "assume it changed just now"
             # rather than "fully expired".
@@ -1114,6 +1133,17 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             1,
         )
 
+    def _load_comfort_offset(self, stored: dict[str, Any]) -> None:
+        """Restore the comfort offset: missing or unreadable is 0, a stray value is clamped."""
+        self.comfort_offset = _snap_comfort_offset(
+            clamp_setting(
+                stored.get("comfort_offset"),
+                COMFORT_OFFSET_MIN_C,
+                COMFORT_OFFSET_MAX_C,
+                0.0,
+            )
+        )
+
     def _load_setpoint_boost(self, stored: dict[str, Any]) -> None:
         """Restore the setpoint boost switch and limit: a missing key is the default."""
         enabled = stored.get("setpoint_boost_enabled", True)
@@ -1235,16 +1265,15 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.async_update_listeners()
 
     async def async_set_comfort_offset(self, value: float) -> None:
-        """Change the comfort offset. Republishes; not saved, not a manual change, sends nothing.
+        """Change the comfort offset. Saves and republishes; not a manual change, sends nothing.
 
         Clamped into range and snapped to the step; a value that is not a number is 0.
         Read at the next scheduled evaluation, like the heat dead-zone.
         """
-        value = float(value)
-        if not math.isfinite(value):
-            value = 0.0
-        value = min(COMFORT_OFFSET_MAX_C, max(COMFORT_OFFSET_MIN_C, value))
-        self.comfort_offset = round(value / COMFORT_OFFSET_STEP_C) * COMFORT_OFFSET_STEP_C + 0.0
+        self.comfort_offset = _snap_comfort_offset(
+            clamp_setting(float(value), COMFORT_OFFSET_MIN_C, COMFORT_OFFSET_MAX_C, 0.0)
+        )
+        await self.async_save()
         self.data = self.build_state()
         self.async_update_listeners()
 
@@ -1404,6 +1433,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
+                "comfort_offset": self.comfort_offset,
                 "setpoint_boost_enabled": self.setpoint_boost_enabled,
                 "setpoint_boost_max": self.setpoint_boost_max,
                 "recovery_hold_minutes": self.recovery_hold_minutes,
