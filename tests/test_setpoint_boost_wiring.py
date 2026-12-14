@@ -18,11 +18,14 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.climate_adapt import coordinator as coordinator_module
 from custom_components.climate_adapt.const import DOMAIN
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 from custom_components.climate_adapt.night_coast import CoastInputs
+from custom_components.climate_adapt.setpoint_boost import BoostState
 
 from .comfort_helpers import FULL_UNIT, prepare_live, register_climate
 
@@ -296,6 +299,19 @@ class TestResets:
         await tick(hass, coordinator, freezer, 22.0, unit="off")
         assert lvl(coordinator) == 0.0
         assert bst(coordinator) == 0.0
+        sent = await run(hass, coordinator, calls, freezer, [19.0] * 3)
+        assert sent == [21.0, 21.0, 21.5]
+
+    async def test_a_room_switched_off_mid_run_starts_from_zero_when_switched_on(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        await coordinator.async_set_enabled(False)
+        assert lvl(coordinator) == 0.0
+        await run(hass, coordinator, calls, freezer, [19.0] * 4)
+        assert lvl(coordinator) == 0.0
+        await coordinator.async_set_enabled(True)
         sent = await run(hass, coordinator, calls, freezer, [19.0] * 3)
         assert sent == [21.0, 21.0, 21.5]
 
@@ -641,6 +657,19 @@ class TestTheEntities:
         assert state.attributes["max"] == 3.0
         assert state.attributes["step"] == 0.5
         assert state.attributes["unit_of_measurement"] == "K"
+
+    @pytest.mark.parametrize("service", ["turn_off", "turn_on"])
+    async def test_the_room_switch_ends_a_boost_in_progress(
+        self, hass, live, mock_config_entry, service
+    ) -> None:
+        live._boost = BoostState(level=1.0, run_start=dt_util.utcnow(), direction=1)
+        room_switch = er.async_get(hass).async_get_entity_id(
+            "switch", DOMAIN, f"{mock_config_entry.entry_id}_enabled"
+        )
+        await hass.services.async_call(
+            "switch", service, {"entity_id": room_switch}, blocking=True
+        )
+        assert live._boost == BoostState()
 
     async def test_the_switch_and_number_drive_the_coordinator_and_send_nothing(
         self, hass, live, calls

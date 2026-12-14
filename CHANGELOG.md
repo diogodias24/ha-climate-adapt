@@ -5,6 +5,17 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.14.2 - 2026-12-14
+
+### Fixed
+
+- **Setpoint boost: the 30-minute window now slides.** The rise was measured from the first reading since the run started (or the last step) for as long as no step happened. A room that climbed 1 K early in a run and then stalled 1 K short of the setpoint kept that early climb on the books and was never boosted; it is now judged on the last 30 minutes. A step still restarts the window, and the 30-minute wait, the 1.0 K gap and the 0.3 K rise are as they were.
+- **Setpoint boost: a room switched off in ClimateAdapt ends its boost.** The level stayed stored while the room was off, so switching it on again resumed the old run and stepped again at once. Switching the room off or on now starts the staircase again from the plain setpoint.
+
+### Changed
+
+- Documented: a unit whose temperature step is 1.0 is boosted in 1.0 K steps, and the Setpoint boost max is rounded down to its step.
+
 ## 2026.12.14.1 - 2026-12-14
 
 ### Fixed

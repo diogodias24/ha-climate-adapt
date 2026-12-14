@@ -17,9 +17,12 @@ restarts. It stops at the user's limit and at the unit's own ``max_temp`` (heat)
 ``min_temp`` (cool). Within ``BOOST_BACKOFF_C`` of the setpoint the level steps back
 towards zero, one step per tick, never past it.
 
-The movement is the latest fresh reading minus the earliest fresh reading since the
-run started or the last step, whichever is later, and the window must be at least
-``BOOST_WAIT_MINUTES`` long. The state is not persisted: a restart is a new run.
+The movement is the latest fresh reading minus the reference reading: the newest one
+that is at least ``BOOST_WAIT_MINUTES`` old, among the readings since the run started
+or the last step, whichever is later. The window slides, so a room that rose early and
+then stalled is measured on the stall, not on the early rise. Until a reading is that
+old there is no reference and no step. The state is not persisted: a restart is a new
+run.
 """
 
 from __future__ import annotations
@@ -57,17 +60,23 @@ class BoostState:
 
     ``level`` is signed: it is added to the setpoint to get the number sent.
     ``key`` names the run: a change of it (the integration's mode, the selector)
-    ends the run, and so does a change of ``direction``. ``anchor`` is the earliest
-    fresh reading since ``last_step`` (or ``run_start``): the movement is measured
-    against it.
+    ends the run, and so does a change of ``direction``. ``readings`` are the fresh
+    readings since ``last_step`` (or ``run_start``), oldest first, cut to the newest
+    one that is a full window old and what came after it; that first one is the
+    ``anchor`` the movement is measured against.
     """
 
     level: float = 0.0
     run_start: datetime | None = None
     last_step: datetime | None = None
-    anchor: tuple[datetime, float] | None = None
+    readings: tuple[tuple[datetime, float], ...] = ()
     key: str | None = None
     direction: int = NONE
+
+    @property
+    def anchor(self) -> tuple[datetime, float] | None:
+        """The reading the room's movement is measured from, None before the first."""
+        return self.readings[0] if self.readings else None
 
 
 @dataclass(frozen=True)
@@ -138,10 +147,8 @@ def step_boost(
     else:
         moved = None
 
-    anchor = state.anchor
-    if anchor is None and fresh:
-        anchor = (now, room)
-    state = replace(state, anchor=anchor)
+    if fresh:
+        state = replace(state, readings=_window((*state.readings, (now, room)), now))
 
     size, moved_to = _next_size(
         state,
@@ -155,6 +162,17 @@ def step_boost(
     if moved_to is None:
         return BoostStep(state, moved)
     return BoostStep(_moved(state, size * direction, now, room, fresh), moved_to)
+
+
+def _window(
+    readings: tuple[tuple[datetime, float], ...], now: datetime
+) -> tuple[tuple[datetime, float], ...]:
+    """Cut the readings to the newest one that is a full wait old, and what is after it."""
+    for index in range(len(readings) - 1, -1, -1):
+        age = (now - readings[index][0]).total_seconds() / 60.0
+        if age >= BOOST_WAIT_MINUTES - _EPS:
+            return readings[index:]
+    return readings
 
 
 def _next_size(
@@ -205,7 +223,7 @@ def _moved(
         state,
         level=level,
         last_step=now,
-        anchor=(now, room) if fresh else None,
+        readings=((now, room),) if fresh else (),
     )
 
 

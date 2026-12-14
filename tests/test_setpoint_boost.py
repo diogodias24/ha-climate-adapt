@@ -144,6 +144,33 @@ class TestStepUp:
         assert run([19.0, 19.15, 19.3])[-1] == 0.0
         assert run([19.0, 19.15, 19.29])[-1] == 0.5
 
+    def test_a_room_that_rose_early_and_then_stalled_is_boosted(self) -> None:
+        # +0.8 in the first 30 minutes, then flat for 30 more: the last 30 minutes moved 0.
+        assert run([19.0, 19.4, 19.8, 19.8, 19.8]) == [0.0, 0.0, 0.0, 0.0, 0.5]
+
+    def test_the_window_slides_so_a_climb_that_keeps_going_is_never_boosted(self) -> None:
+        assert max(run([17.0 + 0.2 * index for index in range(14)])) == 0.0
+
+    def test_a_climb_too_slow_for_the_window_is_boosted_at_the_first_look(self) -> None:
+        assert run([17.0 + 0.1 * index for index in range(4)]) == [0.0, 0.0, 0.5, 0.5]
+
+    def test_a_stall_after_a_long_climb_steps_as_soon_as_the_last_window_is_slow(self) -> None:
+        rooms = [17.0 + 0.2 * index for index in range(10)] + [18.8] * 3
+        levels = run(rooms)
+        assert levels[:10] == [0.0] * 10
+        assert levels[10] == 0.5
+
+    def test_a_noisy_reading_delays_a_step_by_one_tick_not_for_ever(self) -> None:
+        # +0.3 on one reading only: that window reads as a rise, the next one does not.
+        assert run([19.0, 19.0, 19.3, 19.0, 19.0]) == [0.0, 0.0, 0.0, 0.5, 0.5]
+
+    def test_the_readings_kept_are_the_window_and_no_more(self) -> None:
+        state = BoostState()
+        for index in range(40):
+            state = tick(state, 15 * index, 19.0 + 0.001 * index).state
+            assert len(state.readings) <= 3
+            assert state.anchor == state.readings[0]
+
     def test_a_falling_room_counts_as_not_responding(self) -> None:
         assert run([19.5, 19.3, 19.0])[-1] == 0.5
 
@@ -170,7 +197,7 @@ class TestStepUp:
             level=_STATE["d"] * 1.0,
             run_start=at(0),
             last_step=at(0),
-            anchor=(at(0), mir(19.0)),
+            readings=((at(0), mir(19.0)),),
             direction=_STATE["d"],
         )
         step = tick(state, 60, 19.0, may_step=False)

@@ -1246,6 +1246,16 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.data = self.build_state()
         self.async_update_listeners()
 
+    async def async_set_enabled(self, enabled: bool) -> None:
+        """Switch the room on or off in the integration. Saves; sends nothing.
+
+        A room that is off has no run, so the setpoint boost ends with it: coming back
+        starts the staircase again from the plain setpoint, as a restart does.
+        """
+        self.enabled = enabled
+        self._boost = BoostState()
+        await self.async_save()
+
     async def async_set_setpoint_boost(
         self, *, enabled: bool | None = None, limit: float | None = None
     ) -> None:

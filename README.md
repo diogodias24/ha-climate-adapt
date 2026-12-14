@@ -157,7 +157,7 @@ Every option, with ranges and defaults, is in [docs/configuration.md](docs/confi
 
 ## Setpoint boost
 
-A split unit controlled over IR can read closer to its own target at its own sensor than the room sensor does, so it modulates down while the room is still short of the target. When a heat or cool run is not getting the room anywhere (more than 1.0 K short of the setpoint and moved less than 0.3 K towards it in 30 minutes), ClimateAdapt sends a setpoint 0.5 K further on (higher for heat, lower for cool), and again every 30 minutes, up to a limit. When the room gets within 0.3 K of the target, the boost steps back towards it.
+A split unit controlled over IR can read closer to its own target at its own sensor than the room sensor does, so it modulates down while the room is still short of the target. When a heat or cool run is not getting the room anywhere (more than 1.0 K short of the setpoint and moved less than 0.3 K towards it in the last 30 minutes), ClimateAdapt sends a setpoint 0.5 K further on (1.0 K for a unit that takes whole degrees only) (higher for heat, lower for cool), and again every 30 minutes, up to a limit. When the room gets within 0.3 K of the target, the boost steps back towards it.
 
 - **Setpoint boost** (switch per room, default on) turns it on or off, for heat and cool together.
 - **Setpoint boost max** (number per room, 0 to 3.0 K in 0.5 steps, default 2.0) is the most it may move the sent setpoint, either way. 0 never boosts. The unit's own maximum (heat) or minimum (cool) temperature also limits it.
