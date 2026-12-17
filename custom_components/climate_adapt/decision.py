@@ -25,14 +25,15 @@ only for ``coast_fan_minutes`` -> off, never cool -> off -> fan. Once the step e
 coast stop is sent the unit stays off until the window ends (``coast_fan_done``). Keep
 Climate On does not hold a cooling unit. The coast result never reads heat load. It
 never blocks heat: a room under the band's low edge is never in a coast window, and in
-a coast window heat starts at the low edge exactly (``heat_band``): neither the heat
-dead-zone nor the empty-room widening applies, since a dip there does not recover on
-its own. A room that reaches a ceiling while it would coast is latched out of it
+a coast window heat starts at the heat start edge exactly (``heat_band``; the low edge
+unless the room's heat start point moves it): neither the heat dead-zone nor the
+empty-room widening applies, since a dip there does not recover on its own. A room that reaches a ceiling while it would coast is latched out of it
 (``coast_overridden``) until the normal ladder leaves cool, so a room
 hovering at the ceiling cannot short-cycle the compressor.
 
 A heat run that is latched inside the band is released early when it is mild
-outside: room at least 0.5 K above the band's low edge and outside 18 C or more.
+outside: room at least 0.5 K above the band's low edge (or above the heat start edge
+when that is higher) and outside 18 C or more.
 Only the latch is dropped; starting is unchanged. The cool latch has no such exit:
 releasing it early lowers the share of time spent in band.
 
@@ -137,6 +138,10 @@ FAN_RETRY_BAR_MINUTES = 180.0
 # is never affected.
 HEAT_EXIT_MARGIN_C = 0.5
 HEAT_EXIT_OUTSIDE_C = 18.0
+# Heat never starts closer than this under the heat setpoint on the unit's grid: a
+# start point set near Tc on a unit that rounds the setpoint down would otherwise
+# leave no room between the start and the stop, and the unit would short-cycle.
+HEAT_START_GAP_C = 0.5
 
 DIRECTION_DWELL_MINUTES = 120.0
 DIRECTION_BYPASS_C = 3.0
@@ -235,17 +240,33 @@ def dwell_remaining(state: DecisionState, now: datetime) -> float:
     return max(0.0, DIRECTION_DWELL_MINUTES - elapsed)
 
 
-def heat_band(band: Band, coast: CoastInputs | None) -> Band:
-    """The band heat is judged on: in a coast window heat starts at the low edge exactly.
+def heat_band(band: Band, coast: CoastInputs | None, step: float = 0.5) -> Band:
+    """The band heat is judged on: in a coast window heat starts at the start edge exactly.
+
+    The start edge is the band's low edge unless the room's heat start point moves it.
+    One set above the low edge is first kept HEAT_START_GAP_C under the heat setpoint
+    on the unit's ``step`` grid, never under the low edge; the dead-zone and the
+    widening move with it.
 
     The heat dead-zone and the empty-room widening both wait for a dip that may recover
     by itself. In a coast window (night or dusk, forecast colder than the band's low
     edge) nothing lifts the room, so neither applies, whether the room is empty or not.
     Anywhere else the band is returned as it is.
     """
-    if coast is None or band.heat_start == band.low or not coast_window(coast, band.low):
+    edge = band.start_edge
+    if edge > band.low:
+        cap = _quantise(band.tc - HEAT_SETPOINT_BELOW_TC, step) - HEAT_START_GAP_C
+        if edge > cap + 1e-9:
+            lowered = max(band.low, cap)
+            band = replace(
+                band,
+                heat_edge=lowered,
+                heat_start=round(band.heat_start - (edge - lowered), 6),
+            )
+            edge = lowered
+    if coast is None or band.heat_start == edge or not coast_window(coast, band.low):
         return band
-    return replace(band, heat_start=band.low, heat_dead_zone=0.0)
+    return replace(band, heat_start=edge, heat_dead_zone=0.0)
 
 
 def _guard(
@@ -331,7 +352,7 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
     """Run the ladder for one tick."""
     temp, now = inp.room_temp, inp.now
     coast = inp.coast
-    band = heat_band(inp.band, coast)
+    band = heat_band(inp.band, coast, inp.step)
     tc = band.tc
     base_trigger = tc + COOL_START_ABOVE_TC
     trigger = band.cool_start
@@ -353,9 +374,11 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
     fan_keep_ok = inp.fan_offered and not fan_barred
 
     heat_latched = running == ACTION_HEAT and temp < heat_setpoint
+    # Measured from the start edge when it is above the low edge, so a run is never
+    # released right after it starts; never from under the band.
     heat_released = (
         heat_latched
-        and temp >= band.low + HEAT_EXIT_MARGIN_C
+        and temp >= max(band.low, band.start_edge) + HEAT_EXIT_MARGIN_C
         and outside is not None
         and outside >= HEAT_EXIT_OUTSIDE_C
     )
@@ -420,6 +443,11 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
                 f"Room {temp:.1f} C is below the comfort band ({edges}): "
                 f"heating to {heat_setpoint:.1f} C."
             )
+        elif temp < band.heat_start:
+            reason = (
+                f"Room {temp:.1f} C is under the heat start {band.heat_start:.1f} C ({edges}): "
+                f"heating to {heat_setpoint:.1f} C."
+            )
         else:
             reason = (
                 f"Room {temp:.1f} C is inside the comfort band ({edges}); "
@@ -479,6 +507,9 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
             reason = f"{coast_text}. Fan only, {coast.fan_speed} speed."
         else:
             reason = coast_text
+        if action == ACTION_OFF:
+            # Coast never holds heat back; say where it would start.
+            reason = f"{reason}; heating starts under {band.heat_start:.1f} C"
     elif fan_context and not (escalate and cool_allowed):
         action, row, setpoint = ACTION_FAN, 2, None
         if temp > trigger:
@@ -538,7 +569,14 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
             f"cooling floor of {floor:.1f} C: nothing to do."
         )
     elif temp < band.low:
-        if band.heat_dead_zone > 0 and band.low - band.heat_start <= band.heat_dead_zone + 1e-9:
+        if band.start_edge < band.low:
+            reason = (
+                f"Room {temp:.1f} C is below the comfort band ({edges}) by "
+                f"{band.low - temp:.1f} K, but heating is set to start "
+                f"{tc - band.start_edge:.1f} K under comfort, so it only starts under "
+                f"{band.heat_start:.1f} C: nothing to do."
+            )
+        elif band.heat_dead_zone > 0 and band.low - band.heat_start <= band.heat_dead_zone + 1e-9:
             reason = (
                 f"Room {temp:.1f} C is below the comfort band ({edges}) by "
                 f"{band.low - temp:.1f} K, within the {band.heat_dead_zone:.1f} K heat "

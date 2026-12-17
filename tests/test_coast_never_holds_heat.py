@@ -131,7 +131,8 @@ class TestTheBandLowEdge:
         assert decision.action == ACTION_OFF
         assert decision.send is False
         assert decision.reason == (
-            "Coasting: night, forecast min 9.0 C < band 21.5, room 21.5 C < 25.0"
+            "Coasting: night, forecast min 9.0 C < band 21.5, room 21.5 C < 25.0; "
+            "heating starts under 21.5 C"
         )
         assert decision.coast is not None
         assert decision.coast.window is True

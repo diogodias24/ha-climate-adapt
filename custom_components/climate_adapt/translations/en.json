@@ -152,6 +152,9 @@
       "heat_dead_zone": {
         "name": "Heat Dead-Zone"
       },
+      "heat_start_below": {
+        "name": "Heat Start Below Comfort"
+      },
       "setpoint_boost_max": {
         "name": "Setpoint boost max"
       },
