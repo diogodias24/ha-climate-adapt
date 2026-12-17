@@ -30,9 +30,8 @@ from custom_components.climate_adapt.const import (
     HVAC_MODE_HEAT,
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
-from custom_components.climate_adapt.factors import calculate_perceived_temperature
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_room
 
 
 class Evaluation(NamedTuple):
@@ -80,11 +79,7 @@ async def run_steady_room_evaluations(
     prepare_live(coordinator, target=USER_TARGET, room=ROOM_TEMP_HIGH, keep_on=True)
     coordinator.last_direction_change = None
     for evaluation in EVALUATIONS:
-        coordinator.temperature = evaluation.raw_temp
-        coordinator.perceived_temp = calculate_perceived_temperature(
-            evaluation.raw_temp, evaluation.raw_humidity
-        )
-        coordinator.humidity = evaluation.raw_humidity
+        set_room(hass, coordinator, evaluation.raw_temp, evaluation.raw_humidity)
         coordinator.last_adaptation = (
             dt_util.utcnow() - timedelta(minutes=evaluation.minutes_since_previous)
             if evaluation.minutes_since_previous

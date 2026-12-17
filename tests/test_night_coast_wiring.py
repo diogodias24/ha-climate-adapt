@@ -9,6 +9,7 @@ that counts its calls.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -28,10 +29,12 @@ from custom_components.climate_adapt.night_coast import (
     FORECAST_RETRY_MINUTES,
 )
 
-from .comfort_helpers import decide, prepare_live, register_climate, set_motion
+from .comfort_helpers import MOTION_SENSOR, decide, prepare_live, register_climate, set_motion
 from .external_entities import WEATHER_ENTITY
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
 CLIMATE = "climate.office_ac"
@@ -58,9 +61,12 @@ class Weather:
         self.temps: list[float] = list(FORECAST)
         self.fail: Exception | None = None
         self.raw: Any = None
+        self.during: Callable[[], Any] | None = None  # what happens while it is being read
 
         async def _get(call: ServiceCall) -> dict[str, Any]:
             self.calls.append(call)
+            if self.during is not None:
+                self.during()
             if self.fail is not None:
                 raise self.fail
             if self.raw is not None:
@@ -475,6 +481,301 @@ class TestTheForecastRead:
         await _tick(hass, office)
         assert office.comfort["night_coast"]["active"] is False
         assert _sent(calls) == ["cool"]
+
+
+class TestAChangeWhileTheForecastIsRead:
+    """The read can take seconds, so every gate has to be checked after it, not before."""
+
+    @pytest.fixture(autouse=True)
+    def hot_day(self, hass, office) -> None:
+        hass.states.async_set(SUN, "above_horizon")
+        office.temperature = office.perceived_temp = 26.0
+        hass.states.async_set(TEMP, "26.0")
+
+    @pytest.mark.parametrize("force", [False, True])
+    async def test_with_no_change_the_room_is_cooled(
+        self, hass, office, calls, weather, force
+    ) -> None:
+        await decide(hass, office, "off", NO_FAN, force=force)
+        assert len(weather.calls) == 1
+        assert _sent(calls) == ["cool"]
+
+    @pytest.mark.parametrize("force", [False, True])
+    async def test_a_room_switched_off_is_sent_nothing(
+        self, hass, office, calls, weather, force
+    ) -> None:
+        weather.during = lambda: setattr(office, "enabled", False)
+        await decide(hass, office, "off", NO_FAN, force=force)
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+        assert office._morning_run is False
+        assert office.command_history[-1]["kind"] == "skip_disabled"
+
+    async def test_a_manual_change_holds_the_decision(self, hass, office, calls, weather) -> None:
+        weather.during = office._start_manual_cooldown
+        await decide(hass, office, "off", NO_FAN)
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+
+    async def test_a_fresh_air_press_holds_the_decision(self, hass, office, calls, weather) -> None:
+        weather.during = lambda: setattr(
+            office, "fresh_air_until", dt_util.utcnow() + timedelta(minutes=60)
+        )
+        await decide(hass, office, "off", NO_FAN)
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_fresh_air"
+
+    async def test_an_arrival_in_a_room_switched_off_is_sent_nothing(
+        self, hass, office, calls, weather, freezer
+    ) -> None:
+        weather.during = lambda: setattr(office, "enabled", False)
+        await self._run(hass, office, freezer, "arrival")
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+        assert office._morning_run is False
+        assert office.command_history[-1]["kind"] == "skip_disabled"
+
+    @pytest.mark.parametrize("path", ["decision", "forced", "arrival", "periodic"])
+    async def test_a_room_that_is_no_longer_hot_is_not_cooled(
+        self, hass, office, calls, weather, *, freezer, path
+    ) -> None:
+        # The gates judge the report that is there after the read; so must the ladder.
+        weather.during = lambda: hass.states.async_set(TEMP, "22.2")
+        await self._run(hass, office, freezer, path)
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+        assert office.temperature == 22.2
+
+    @pytest.mark.parametrize("gone", ["off", "unavailable"])
+    @pytest.mark.parametrize("path", ["forced", "periodic"])
+    async def test_dry_does_not_start_a_unit_that_stopped(
+        self, hass, office, calls, weather, *, freezer, path, gone
+    ) -> None:
+        office.dry_mode_enabled = True
+        office.temperature = office.perceived_temp = 22.6
+        hass.states.async_set(TEMP, "22.6")
+        hass.states.async_set(HUMIDITY, "85.0")
+        office.humidity = 85.0
+        weather.during = lambda: hass.states.async_set(CLIMATE, gone, NO_FAN)
+        await self._run(hass, office, freezer, path, unit="dry")
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+
+    async def test_dry_goes_on_in_a_unit_that_is_still_running(
+        self, hass, office, calls, freezer
+    ) -> None:
+        office.dry_mode_enabled = True
+        hass.states.async_set(TEMP, "22.6")
+        hass.states.async_set(HUMIDITY, "85.0")
+        await self._run(hass, office, freezer, "periodic", unit="dry")
+        assert _sent(calls) == ["dry"]
+
+    async def test_a_forced_decision_on_a_sensor_that_dropped_out_says_so(
+        self, hass, office, calls, weather
+    ) -> None:
+        weather.during = lambda: hass.states.async_set(TEMP, "unavailable")
+        await decide(hass, office, "off", NO_FAN, force=True)
+        assert _sent(calls) == ["cool"]
+        assert office.command_history[-1]["stale_input"] is True
+
+    @pytest.mark.parametrize("path", ["decision", "forced", "arrival"])
+    async def test_a_report_from_before_the_decision_is_the_one_decided_on(
+        self, hass, office, calls, *, freezer, path
+    ) -> None:
+        # Not taken in yet: a report inside the refresh window is deferred.
+        hass.states.async_set(TEMP, "22.2")
+        assert office.temperature == 26.0
+        await self._run(hass, office, freezer, path)
+        assert _sent(calls) == []
+        assert office.temperature == 22.2
+
+    @pytest.mark.parametrize("path", ["decision", "forced", "arrival"])
+    async def test_a_room_that_got_hot_before_the_decision_is_cooled(
+        self, hass, office, calls, *, freezer, path
+    ) -> None:
+        office.temperature = office.perceived_temp = 22.2
+        await self._run(hass, office, freezer, path)
+        assert _sent(calls) == ["cool"]
+        assert office.temperature == 26.0
+
+    @pytest.mark.parametrize(("report", "sent"), [("22.2", []), ("26.5", ["cool"])])
+    async def test_a_report_while_a_tick_waits_for_the_lock_is_decided_on(
+        self, hass, office, calls, *, report, sent
+    ) -> None:
+        hass.states.async_set(CLIMATE, "off", NO_FAN)
+        office.temperature = None
+        async with office._decision_lock:
+            tick = hass.async_create_task(office._async_update_data())
+            async with asyncio.timeout(5):
+                while office.temperature is None:
+                    await asyncio.sleep(0)
+            assert office.temperature == 26.0
+            hass.states.async_set(TEMP, report)
+        await tick
+        assert _sent(calls) == sent
+        assert office.temperature == float(report)
+
+    # An arrival with the sensor already gone is dropped before it gets to a decision.
+    @pytest.mark.parametrize(
+        ("path", "when"),
+        [
+            ("decision", "before"),
+            ("decision", "during"),
+            ("arrival", "during"),
+            ("periodic", "before"),
+            ("periodic", "during"),
+        ],
+    )
+    async def test_a_removed_room_sensor_blocks_an_automatic_decision(
+        self, hass, office, calls, weather, *, freezer, path, when
+    ) -> None:
+        self._remove(hass, weather, TEMP, when)
+        await self._run(hass, office, freezer, path)
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_missing"
+
+    @pytest.mark.parametrize("when", ["before", "during"])
+    async def test_a_forced_decision_on_a_removed_room_sensor_says_so(
+        self, hass, office, calls, weather, when
+    ) -> None:
+        self._remove(hass, weather, TEMP, when)
+        await decide(hass, office, "off", NO_FAN, force=True)
+        assert _sent(calls) == ["cool"]
+        row = office.command_history[-1]
+        assert row["stale_input"] is True
+        assert "forced on missing input" in row["reason"]
+
+    @pytest.mark.parametrize("value", ["inf", "-inf", "nan"])
+    @pytest.mark.parametrize("path", ["decision", "periodic"])
+    async def test_a_value_that_is_not_finite_blocks_an_automatic_decision(
+        self, hass, office, calls, *, freezer, path, value
+    ) -> None:
+        hass.states.async_set(TEMP, value)
+        await self._run(hass, office, freezer, path)
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_invalid"
+        assert office.temperature == 26.0
+
+    @pytest.mark.parametrize("value", ["inf", "-inf", "nan"])
+    async def test_a_forced_decision_uses_the_last_reading_that_was_finite(
+        self, hass, office, calls, value
+    ) -> None:
+        hass.states.async_set(TEMP, value)
+        await decide(hass, office, "off", NO_FAN, force=True)
+        assert _sent(calls) == ["cool"]
+        assert office.temperature == 26.0
+        assert "forced on non-numeric input" in office.command_history[-1]["reason"]
+
+    async def test_send_now_with_no_reading_ever_sends_nothing_and_says_so(
+        self, hass, office, calls
+    ) -> None:
+        hass.states.async_set(CLIMATE, "off", NO_FAN)
+        hass.states.async_remove(TEMP)
+        office.temperature = None
+        office.perceived_temp_valid = False
+        await office.async_send_now()
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_no_temperature"
+        assert office.last_button_result == "declined: no room temperature yet"
+
+    @pytest.mark.parametrize(
+        ("humidity", "sent"), [("85.0", ["dry"]), ("unavailable", []), ("nan", [])]
+    )
+    async def test_a_forced_decision_never_dries_on_a_humidity_that_is_gone(
+        self, hass, office, calls, humidity, sent
+    ) -> None:
+        # The temperature is gone as well, so the decision rests on the last one.
+        office.dry_mode_enabled = True
+        office.temperature = office.perceived_temp = 22.6
+        office.humidity = 85.0
+        hass.states.async_set(TEMP, "unavailable")
+        hass.states.async_set(HUMIDITY, humidity)
+        await decide(hass, office, "dry", NO_FAN, force=True)
+        assert [mode for mode in _sent(calls) if mode == "dry"] == sent
+        assert office.humidity == (85.0 if sent else None)
+
+    @pytest.mark.parametrize("value", ["inf", "-inf", "nan"])
+    async def test_an_outside_sensor_that_is_not_finite_is_not_seeded_or_used(
+        self, hass, office, value
+    ) -> None:
+        outside = "sensor.outside_temperature"
+        office.outside_temp_sensor = outside
+        hass.states.async_set(outside, value)
+        assert office._entity_value_usable(outside) is False
+        assert office.evaluate_outside_freshness()["stale"] is True
+
+    @pytest.mark.parametrize("path", ["decision", "forced", "periodic"])
+    async def test_a_climate_entity_that_is_removed_is_sent_nothing(
+        self, hass, office, calls, weather, *, freezer, path
+    ) -> None:
+        office.dry_mode_enabled = True
+        hass.states.async_set(TEMP, "22.6")
+        hass.states.async_set(HUMIDITY, "85.0")
+        self._remove(hass, weather, CLIMATE, "during")
+        await self._run(hass, office, freezer, path, unit="dry")
+        assert len(weather.calls) == 1
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_no_climate"
+
+    async def test_ticks_with_both_entities_gone_keep_one_ledger_row(
+        self, hass, office, calls
+    ) -> None:
+        hass.states.async_remove(TEMP)
+        hass.states.async_remove(CLIMATE)
+        for _ in range(3):
+            await office._async_update_data()
+        assert _sent(calls) == []
+        assert [row["kind"] for row in office.command_history] == ["skip_missing"]
+        assert office.command_history[-1]["count"] == 3
+
+    async def test_a_climate_entity_removed_while_a_tick_waits_is_sent_nothing(
+        self, hass, office, calls
+    ) -> None:
+        hass.states.async_set(CLIMATE, "off", NO_FAN)
+        office.temperature = None
+        async with office._decision_lock:
+            tick = hass.async_create_task(office._async_update_data())
+            async with asyncio.timeout(5):
+                while office.temperature is None:
+                    await asyncio.sleep(0)
+            hass.states.async_remove(CLIMATE)
+        await tick
+        assert _sent(calls) == []
+        assert office.command_history[-1]["kind"] == "skip_no_climate"
+
+    async def test_send_now_says_the_climate_entity_is_missing(
+        self, hass, office, calls, weather
+    ) -> None:
+        hass.states.async_set(CLIMATE, "off", NO_FAN)
+        self._remove(hass, weather, CLIMATE, "during")
+        await office.async_send_now()
+        assert _sent(calls) == []
+        assert office.last_button_result == "declined: climate entity missing"
+
+    @staticmethod
+    def _remove(hass: HomeAssistant, weather: Weather, entity_id: str, when: str) -> None:
+        if when == "before":
+            hass.states.async_remove(entity_id)
+        else:
+            weather.during = lambda: hass.states.async_remove(entity_id)
+
+    async def _run(
+        self, hass: HomeAssistant, office: Any, freezer: Any, path: str, unit: str = "off"
+    ) -> None:
+        if path in ("decision", "forced"):
+            await decide(hass, office, unit, NO_FAN, force=path == "forced")
+            return
+        hass.states.async_set(CLIMATE, unit, NO_FAN)
+        if path == "periodic":
+            await office._async_update_data()
+            return
+        office.enable_motion = True
+        office.motion_sensor = MOTION_SENSOR
+        set_motion(hass, freezer, "off", 60)
+        office.async_track_motion_sensor()
+        hass.states.async_set(MOTION_SENSOR, "on")
+        await hass.async_block_till_done()
 
 
 class TestSettings:

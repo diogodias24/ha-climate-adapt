@@ -339,6 +339,7 @@ class TestTheFloorFailsOpenBeforeTheFirstValidReading:
         """
         register_climate(hass, calls := [])
         prepare_live(coordinator, target=24.0, room=0.0)
+        hass.states.async_remove(coordinator.temp_sensor)
         coordinator.perceived_temp_valid = False
 
         await decide(hass, coordinator, "off", force=True, source="send_now")

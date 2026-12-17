@@ -1278,9 +1278,10 @@ class TestGatesStillHold:
         self, hass, coordinator, calls
     ) -> None:
         prepare_live(coordinator, target=24.0, room=27.0)
+        hass.states.async_remove(coordinator.temp_sensor)
         coordinator.temperature = None
 
-        await decide(hass, coordinator, "off")
+        await decide(hass, coordinator, "off", force=True)
 
         assert calls == []
         assert coordinator.last_command["kind"] == "skip_no_temperature"

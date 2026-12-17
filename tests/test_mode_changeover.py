@@ -21,7 +21,7 @@ from custom_components.climate_adapt.const import (
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_room
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ class TestMinimumDwell:
         assert coordinator.last_direction_change > before
         stamped = coordinator.last_direction_change
 
-        coordinator.temperature = coordinator.perceived_temp = 20.0
+        set_room(hass, coordinator, 20.0)
         for _ in range(MODE_CONFIRM_TICKS):
             coordinator.last_adaptation = None
             await decide(hass, coordinator, HVAC_MODE_COOL)

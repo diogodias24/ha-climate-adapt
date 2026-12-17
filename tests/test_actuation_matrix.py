@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from homeassistant.util import dt as dt_util
 
-from .comfort_helpers import FULL_UNIT
+from .comfort_helpers import FULL_UNIT, set_room
 from .external_entities import SUN_ENTITY, SUN_ON_WINDOW
 from .test_startup_gate import (
     CLIMATE_ENTITY,
@@ -126,7 +126,7 @@ async def make_rig(
     coordinator = await _office(hass, entry, ac_state=start, perceived=room, target=TC)
     coordinator.keep_climate_on = keep_on
     coordinator.dry_mode_enabled = True
-    coordinator.humidity = humidity
+    set_room(hass, coordinator, room, humidity)
     _seed_initial_runs(coordinator)
     _seed_outside(hass)
     hass.states.async_set(OUTSIDE_TEMP_SENSOR, str(outside))

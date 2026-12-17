@@ -48,7 +48,13 @@ from custom_components.climate_adapt.const import (
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 
-from .comfort_helpers import decide, prepare_live, register_climate, seed_running_mean
+from .comfort_helpers import (
+    decide,
+    prepare_live,
+    register_climate,
+    seed_running_mean,
+    set_room,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -176,10 +182,8 @@ def office(hass: HomeAssistant, mock_config_entry, calls) -> Any:
 
 
 async def _tick(hass: HomeAssistant, coordinator: ClimateAdaptCoordinator, room: float) -> None:
-    coordinator.temperature = room
-    coordinator.perceived_temp = room
+    set_room(hass, coordinator, room)
     coordinator.last_adaptation = None
-    hass.states.async_set("sensor.office_temperature", str(room))
     await decide(hass, coordinator, "off")
 
 
@@ -370,7 +374,8 @@ class TestCoast:
         hass.states.async_set(SUN, "below_horizon", {"elevation": -10.0, "rising": False})
         office.comfort_offset = 1.0
         office.perceived_temp_valid = False
-        await decide(hass, office, "off")
+        hass.states.async_remove(office.temp_sensor)
+        await decide(hass, office, "off", force=True)
         assert office.comfort["comfort_temperature"] == TC
         assert office.comfort["comfort_offset"]["not_applied"] == OFFSET_COAST
 

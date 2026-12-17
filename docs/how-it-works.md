@@ -343,7 +343,7 @@ A decision made on bad data is worse than no decision, so every input is checked
 
 | Check | Blocks when | Default |
 | --- | --- | --- |
-| Missing, unavailable, unknown, not a number | The entity is absent or has no numeric value | always |
+| Missing, unavailable, unknown, not a number | The entity is absent or has no finite numeric value | always |
 | Stale | The last report is older than the room's limit | 90 minutes (option, 5 to 240) |
 | Frozen | The number has not changed for 4 hours | fixed, not an option |
 
@@ -355,7 +355,7 @@ Heat has an extra, narrower rule. A heat command is deferred if the reading is o
 
 A room humidity that is unusable does not block anything; humidity becomes `unknown` and dry mode stays off.
 
-Send Now and a manual change in Hybrid still send in a blocked state, because a manual action must never silently do nothing. The command is labelled in the ledger, for example "forced on stale input".
+Send Now and a manual change in Hybrid still send in a blocked state, because a manual action must never silently do nothing. They use the last good reading when the sensor has no usable value, and the command is labelled in the ledger, for example "forced on stale input". Nothing is sent when the room never had a reading or when the climate entity is missing; the Send Now result says which.
 
 ### The first value after an outage
 

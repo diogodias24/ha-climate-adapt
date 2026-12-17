@@ -108,7 +108,7 @@ async def _office(
 
     hass.states.async_set(HUMIDITY_SENSOR, "50.0")
     hass.states.async_set(CLIMATE_ENTITY, ac_state, {"target_temp_step": 0.5})
-    hass.states.async_set(TEMP_SENSOR, ROOM_SENSOR_AFTER_RESTART)
+    hass.states.async_set(TEMP_SENSOR, str(perceived))
     await hass.async_block_till_done()
     return coordinator
 
@@ -571,8 +571,7 @@ class TestARealRestart:
         coordinator = hass.data[DOMAIN][mock_config_entry_with_outside.entry_id]
         coordinator.mode = "hybrid"
         coordinator.target_temp = COMFORT_TEMP
-        coordinator.temperature = coordinator.perceived_temp = GATE_PERCEIVED
-        coordinator.perceived_temp_valid = True
+        hass.states.async_set(TEMP_SENSOR, str(GATE_PERCEIVED))
         coordinator.last_adaptation = None
 
         _seed_initial_runs(coordinator)

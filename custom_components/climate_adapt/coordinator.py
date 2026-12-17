@@ -429,6 +429,15 @@ def _boost_limit(value: float) -> float:
     return round(round(value / BOOST_STEP_C) * BOOST_STEP_C, 1)
 
 
+def _finite(value: Any) -> float:
+    """A reading as a number; ValueError for inf and nan, which `float` lets through."""
+    number = float(value)
+    if not math.isfinite(number):
+        msg = f"not a finite number: {value}"
+        raise ValueError(msg)
+    return number
+
+
 def _unit_bound(climate_state: Any, attribute: str) -> float | None:
     """The unit's own `max_temp` or `min_temp`, or None when it reports no usable one."""
     try:
@@ -2328,7 +2337,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 **context,
             }
         try:
-            number = float(value)
+            number = _finite(value)
         except (TypeError, ValueError):
             return {
                 "blocked": True,
@@ -3241,7 +3250,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         if state.state in (None, "", STATE_UNKNOWN, STATE_UNAVAILABLE):
             return False
         try:
-            float(state.state)
+            _finite(state.state)
         except (TypeError, ValueError):
             return False
         return True
@@ -3448,6 +3457,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # acted on, so the pending refresh is redundant; drop it.
         self._cancel_deferred_refresh()
 
+        # Before the states are read: the read can take seconds.
+        await self._async_refresh_forecast(dt_util.utcnow())
+
         temp_state = self.hass.states.get(self.temp_sensor)
         humidity_state = self.hass.states.get(self.humidity_sensor)
         climate_state = self.hass.states.get(self.climate_entity)
@@ -3465,19 +3477,21 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # the next decision is judged against.
         lock_now = dt_util.utcnow()
         self._observe_outside(lock_now)
-        await self._async_refresh_forecast(lock_now)
         await self._async_persist_lock_state(lock_now)
 
         if temp_state is None or climate_state is None:
             if self._startup_complete:
                 _LOGGER.warning("One or more entities unavailable")
             self.apply_input_status(input_status)
+            if climate_state is None and not input_status["blocked"]:
+                # One reason per tick: two taking turns would fill the ledger.
+                self._record_no_climate("auto")
             self._mark_comfort_inputs_lost()
             await self._notify_sensor_unavailable()
             return self.build_state()
 
         try:
-            temp = float(temp_state.state)
+            temp = _finite(temp_state.state)
         except (ValueError, TypeError):
             if self._startup_complete:
                 _LOGGER.warning("Invalid sensor values")
@@ -3537,10 +3551,13 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         temp_state = self.hass.states.get(self.temp_sensor)
         humidity_state = self.hass.states.get(self.humidity_sensor)
         climate_state = self.hass.states.get(self.climate_entity)
+        # Read even when the temperature cannot be: a forced decision goes ahead on the
+        # last temperature, and must not choose dry from a humidity that is gone too.
+        self.humidity = self._usable_room_humidity(humidity_state)
         if temp_state is None or climate_state is None:
             return None
         try:
-            temp = float(temp_state.state)
+            temp = _finite(temp_state.state)
         except (ValueError, TypeError):
             return None
         self.apply_input_status(self.evaluate_input_freshness(), record=False)
@@ -3641,33 +3658,32 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             if elapsed < self.adaptation_interval:
                 return False
 
-        if self.hass.states.get(self.temp_sensor) is not None:
-            status = self.evaluate_input_freshness(now)
-            self.apply_input_status(status, source=source, record=not force)
-            if status["blocked"]:
-                if not force:
-                    _LOGGER.log(
-                        logging.INFO
-                        if status["reason"] == INPUT_BLOCK_RECOVERING
-                        else logging.WARNING,
-                        "Input %s unusable for %s (%s, last value %s); "
-                        "skipping decision",
-                        self.temp_sensor,
-                        self.climate_entity,
-                        self._input_block_text(status),
-                        status.get("value"),
-                    )
-                    return False
-                self._forced_input_note = self._forced_input_text(status)
-                _LOGGER.warning(
-                    "Forced decision for %s on an unusable input: %s "
-                    "(%s, last value %s); sending anyway and tagging the "
-                    "command as such",
-                    self.climate_entity,
-                    self._forced_input_note,
+        status = self.evaluate_input_freshness(now)
+        self.apply_input_status(status, source=source, record=not force)
+        if status["blocked"]:
+            if not force:
+                _LOGGER.log(
+                    logging.INFO
+                    if status["reason"] == INPUT_BLOCK_RECOVERING
+                    else logging.WARNING,
+                    "Input %s unusable for %s (%s, last value %s); "
+                    "skipping decision",
                     self.temp_sensor,
+                    self.climate_entity,
+                    self._input_block_text(status),
                     status.get("value"),
                 )
+                return False
+            self._forced_input_note = self._forced_input_text(status)
+            _LOGGER.warning(
+                "Forced decision for %s on an unusable input: %s "
+                "(%s, last value %s); sending anyway and tagging the "
+                "command as such",
+                self.climate_entity,
+                self._forced_input_note,
+                self.temp_sensor,
+                status.get("value"),
+            )
 
         return self._startup_gate_allows(now, force=force, source=source)
 
@@ -4665,6 +4681,21 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         and it does not stamp `last_adaptation`, so the 15-minute schedule
         does not move.
         """
+        # The forecast read can take seconds. It comes first, and everything the decision
+        # rests on is as it is after it: the gates, the room and the unit. Otherwise a
+        # room switched off or a unit stopped in that time would still get a command.
+        # The room is always read again: a report can also have come in before this, in
+        # the refresh window or while waiting for the lock, and the gates would pass that
+        # one while the ladder decides on the one before. Nothing may wait between here
+        # and the command.
+        await self._async_refresh_forecast(dt_util.utcnow())
+        climate_state = self.hass.states.get(self.climate_entity)
+        if climate_state is None:
+            self._decision_refusal = "climate entity missing"
+            self._record_no_climate(source)
+            return
+        self.refresh_readings()
+
         ac_state = climate_state.state
         now = dt_util.utcnow()
 
@@ -4679,7 +4710,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             return
 
         try:
-            await self._async_refresh_forecast(now)
             evaluation = self._evaluate_comfort(
                 now,
                 climate_state,
@@ -4690,6 +4720,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 may_step=not (force or arrival),
             )
             if evaluation is None:
+                self._decision_refusal = "no room temperature yet"
                 self._record_skip(
                     "no room temperature to decide on yet",
                     source=source,
@@ -4974,6 +5005,11 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.last_command = entry
         self._command_ledger.append(entry)
         del self._command_ledger[:-20]
+
+    def _record_no_climate(self, source: str) -> None:
+        self._record_skip(
+            "declined: climate entity missing", source=source, kind="skip_no_climate"
+        )
 
     async def _send_now(self, climate_state: Any, *, source: str) -> None:
         """Run one decision immediately, ignoring interval and cooldown.

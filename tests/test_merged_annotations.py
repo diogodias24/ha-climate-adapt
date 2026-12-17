@@ -83,7 +83,7 @@ def _wants_cooling(coordinator: ClimateAdaptCoordinator) -> None:
     )
 
 
-def _room(value: str = "22.0", *, age: float = 0.0) -> dict[str, tuple[str, float]]:
+def _room(value: str = "26.0", *, age: float = 0.0) -> dict[str, tuple[str, float]]:
     """The room sensor at a chosen report age."""
     return {TEMP_SENSOR: (value, age), HUMIDITY_SENSOR: ("50.0", age)}
 
@@ -213,7 +213,7 @@ class TestTheSkipLedgerAnnotatesToo:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, calls := [])
 
-        with _aged(hass, _frozen_outdoor() | _room(age=STALE_ROOM_MINUTES)):
+        with _aged(hass, _frozen_outdoor() | _room("23.0", age=STALE_ROOM_MINUTES)):
             coordinator.apply_outside_input_status(
                 coordinator.evaluate_outside_freshness()
             )
