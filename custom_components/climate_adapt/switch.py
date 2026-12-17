@@ -67,15 +67,13 @@ class ClimateAdaptEnabledSwitch(
 
     async def async_turn_on(self, **_kwargs: Any) -> None:
         """Enable the integration."""
-        self.coordinator.enabled = True
-        await self.coordinator.async_save()
+        await self.coordinator.async_set_enabled(True)
         self.async_write_ha_state()
         self.coordinator.async_set_updated_data(self.coordinator.build_state())
 
     async def async_turn_off(self, **_kwargs: Any) -> None:
         """Disable the integration."""
-        self.coordinator.enabled = False
-        await self.coordinator.async_save()
+        await self.coordinator.async_set_enabled(False)
         self.async_write_ha_state()
         self.coordinator.async_set_updated_data(self.coordinator.build_state())
 
