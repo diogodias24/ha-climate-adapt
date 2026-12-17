@@ -8,6 +8,7 @@
 
 set -uo pipefail
 . "$(dirname "$0")/_lib.sh"
+require_jq
 read_input
 
 CMD="$(json_get tool_input.command)"

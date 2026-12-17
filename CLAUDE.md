@@ -25,6 +25,9 @@ make coverage                               # CI fails under 85 %
 **Do not run `make fix`, `make format` or `pre-commit run --all-files`.** Black and isort are not
 enforced by CI and would rewrite about 60 files. Match the style around your change.
 
+The Claude Code hooks need `jq`. Without it, every Bash command and Home Assistant tool is blocked. A commit
+is blocked if any change or new file adds a credential, staged or not, unless git ignores the file.
+
 ## Layout
 
 | Path | What it is |
