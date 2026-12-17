@@ -5,6 +5,16 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.18.1 - 2026-12-18
+
+### Fixed
+
+- **Setpoint boost: a climate entity that cannot be reached ends the boost.** While the unit was `unavailable` or `unknown` (or the entity was missing), a heat or cool run that the room did not follow kept stepping up, and the first command after the unit came back carried all of those steps, up to the Setpoint boost max past the plain setpoint, although the unit had never had a chance to respond. A decision or an update that finds the unit missing, `unavailable` or `unknown` now ends the boost, and the Comfort sensor shows none. When the unit is back the first command carries the plain setpoint and the next step comes no sooner than 30 minutes later. Whether a command is sent to an `unavailable` unit, and the boost rules themselves, are as they were.
+
+### Changed
+
+- Documented: the Effective Target is the setpoint before any boost (the number sent is the Comfort sensor's `unit_setpoint`); Input Stale also turns on for a frozen or a missing room sensor; the setpoint boost is listed in the modes table and among the state lost at a restart; the module table lists `setpoint_boost.py` and `input_recovery.py`.
+
 ## 2026.12.17.4 - 2026-12-17
 
 ### Added

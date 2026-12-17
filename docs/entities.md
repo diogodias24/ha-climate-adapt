@@ -58,7 +58,7 @@ text says what each one does.
 | Perceived Temperature | Information only: what the room feels like (temperature + humidity blended). No automation decision reads it; cooling and night coast use the room sensor's own temperature. |
 | Button Activity | The last button pressed, with the values the action returned. |
 | Recommended Temperature | The comfort temperature the comfort model is working around right now. |
-| Effective Target | The setpoint the comfort model publishes for this room: the temperature it sends when it heats or cools, otherwise the comfort temperature. |
+| Effective Target | The setpoint the comfort model publishes for this room: the setpoint of its decision when it heats or cools, before any setpoint boost, otherwise the comfort temperature. While a boost is on, the number sent to the unit is different: it is the Comfort sensor's `unit_setpoint` attribute. |
 | Comfort | What the comfort model decided for this room (off, heat, cool, fan or dry), with the comfort temperature, the band around it, the outside running mean and the reason. When the room is switched off in the integration this is a shadow decision and nothing is sent. See the attributes below. |
 | Last Command | The last command the automation sent to the AC, with the time it was sent and the recent command history. |
 
@@ -66,7 +66,7 @@ text says what each one does.
 
 | Entity | What it does |
 | --- | --- |
-| Input Stale | On when the control loop is not running because its temperature input is stale, unavailable or not numeric. While this is on, no decision is being made and no command is being sent for this room. It stays off during the short hold on the first value after an outage; the attributes `recovery_pending`, `recovered_at` and `recovery_reason` say whether the room is waiting for a confirmed reading, since when, and why. |
+| Input Stale | On when the control loop is not running because the room temperature input is stale, unavailable, missing, not numeric, or frozen (the same number for 4 hours). While this is on, no decision is being made and no command is being sent for this room. It stays off during the short hold on the first value after an outage; the attributes `recovery_pending`, `recovered_at` and `recovery_reason` say whether the room is waiting for a confirmed reading, since when, and why. |
 
 ## Comfort sensor attributes (selection)
 

@@ -352,7 +352,7 @@ class ClimateAdaptInputRecoveryHold(
 
 
 class ClimateAdaptComfortOffset(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
-    """Signed shift of the comfort temperature asked for by an automation; 0 after a restart."""
+    """Signed shift of the comfort temperature asked for by an automation; saved."""
 
     _attr_has_entity_name = True
     _attr_mode = NumberMode.BOX

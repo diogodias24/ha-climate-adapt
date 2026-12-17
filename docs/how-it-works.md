@@ -12,6 +12,8 @@ The decision logic lives in a few small modules with no Home Assistant imports, 
 | `fresh_air.py` | Fresh-air pause and morning cooling helpers |
 | `occupancy.py` | The optional motion sensor |
 | `offers.py` | Phone offers |
+| `setpoint_boost.py` | The setpoint boost: when the sent setpoint moves off the target, and by how much |
+| `input_recovery.py` | The first value after an outage: when it counts as confirmed |
 | `coordinator.py` | Everything around the ladder: gates, input checks, manual holds, sending commands, storage |
 
 ## The one-paragraph version
@@ -145,9 +147,9 @@ What does not change: the comfort temperature, the band, the heat and cool setpo
 
 Coast: the boost acts on a run that is already going and never starts one, so the night and dusk coast rules decide whether a run starts exactly as before, and a heat or cool run inside a coast window is boosted like any other.
 
-When it is not used: for fan and dry (they send no temperature that changes the unit's output); for a direction that Keep Climate On holds while the unit is left in fan or dry; while the room is switched off in ClimateAdapt (except for a cooling run that Morning Cooling started, which is boosted like any other); and while a reading is older than the heat stale limit, unconfirmed after an outage or frozen (such a tick leaves the boost where it is, and a limit that was lowered still applies). A forced command (Send Now) and an arrival send the current level again and do not step it.
+When it is not used: for fan and dry (they send no temperature that changes the unit's output); for a direction that Keep Climate On holds while the unit is left in fan or dry; while the room is switched off in ClimateAdapt (except for a cooling run that Morning Cooling started, which is boosted like any other); while the climate entity is missing, `unavailable` or `unknown` (the boost ends, see below); and while a reading is older than the heat stale limit, unconfirmed after an outage or frozen (such a tick leaves the boost where it is, and a limit that was lowered still applies). A forced command (Send Now) and an arrival send the current level again and do not step it.
 
-The boost ends, and the next run starts at 0, when the run ends (the unit stops, or the decision is no longer the plain heat or cool one), when the integration's mode or the HVAC Mode select changes, when the room is switched off in ClimateAdapt (switching it on again starts from 0; switching on a room that is already on changes nothing), when a fresh-air pause starts, and when someone else changes the unit (the manual-change pause is as before). The boost is not saved: after a restart or a reload a run that is still going starts again from 0 and steps again, so the first 30 minutes after a restart are sent at the plain setpoint. Switching the room off sends nothing, so a unit that was boosted keeps the last setpoint it was sent until you or the next command change it.
+The boost ends, and the next run starts at 0, when the run ends (the unit stops, or the decision is no longer the plain heat or cool one), when the integration's mode or the HVAC Mode select changes, when the room is switched off in ClimateAdapt (switching it on again starts from 0; switching on a room that is already on changes nothing), when a fresh-air pause starts, when someone else changes the unit (the manual-change pause is as before), and when the climate entity is missing, `unavailable` or `unknown` on a decision or an update. The unit cannot answer a command it does not receive, so steps taken meanwhile would only pile up and the first command after the gap would carry all of them. The Comfort sensor shows no boost while the unit cannot be reached. When the unit is back, the run starts again from 0: the first command carries the plain setpoint and the next step comes no sooner than 30 minutes later, measured on readings taken after the return. Whether a command is sent to a unit that is `unavailable` is a separate rule and is not changed by this. The boost is not saved: after a restart or a reload a run that is still going starts again from 0 and steps again, so the first 30 minutes after a restart are sent at the plain setpoint. Switching the room off sends nothing, so a unit that was boosted keeps the last setpoint it was sent until you or the next command change it.
 
 ### Sun load
 
@@ -232,6 +234,7 @@ If the comfort temperature is not right for you, use Hybrid and set your own tar
 | --- | --- | --- |
 | Enabled | Off | Off is shadow mode (below). On lets the loop send commands |
 | Mode (Auto / Hybrid) | Auto | Where the comfort temperature comes from |
+| Setpoint boost | On | Let the setpoint sent to the unit move past the target while the room does not follow (up to Setpoint boost max, default 2.0 K) |
 | Keep Climate On | Off | Leave a running unit alone instead of turning it off inside the band |
 | Dry Mode | Off | Allow dry when the air is humid |
 | Night Coast | On | No cooling or drying on a night that will cool the room anyway |
@@ -427,6 +430,6 @@ The first command after setup waits until the configured outside sensors have re
 - Temperatures are Celsius only.
 - With one-way infrared there is no delivery feedback, so "the unit is in cool" means "the last command was cool".
 - Fan proof depends only on the room sensor. A room with a bad sensor position or a strong heat source may never show a drop and will always escalate to cool.
-- Memory-only state is lost at a restart: the night coast latch, the coast fan step flag, the forecast cache, the frozen-sensor clock, the pending recovery hold and when it started, the occupancy clock and everything about offers (open offer, snooze, which unit an offer started). The manual hold, the fresh-air pause, the ladder's memory and the outside history are saved.
+- Memory-only state is lost at a restart: the night coast latch, the coast fan step flag, the forecast cache, the frozen-sensor clock, the pending recovery hold and when it started, the setpoint boost level and its run, the occupancy clock and everything about offers (open offer, snooze, which unit an offer started). The manual hold, the fresh-air pause, the ladder's memory and the outside history are saved.
 - Offers go to one notify service per room and handle one open offer at a time. An offer that nobody answers is not repeated until it is cancelled and the situation re-arms.
 - Not every restart-sensitive case is covered by a stored clock: after a restart the first tick waits for the outside inputs (up to 10 minutes) before it sends anything.

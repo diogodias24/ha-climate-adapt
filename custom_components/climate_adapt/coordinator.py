@@ -3500,6 +3500,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         temp_state = self.hass.states.get(self.temp_sensor)
         humidity_state = self.hass.states.get(self.humidity_sensor)
         climate_state = self.hass.states.get(self.climate_entity)
+        self._end_boost_if_unreachable(climate_state)
         if climate_state is not None and climate_state.state == HVAC_MODE_OFF:
             self._set_morning_run(False)
 
@@ -3617,6 +3618,33 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             STATE_UNKNOWN,
             None,
         )
+
+    @staticmethod
+    def _unit_unreachable(climate_state: Any) -> bool:
+        """Whether the climate entity is missing, `unavailable` or `unknown`."""
+        return climate_state is None or climate_state.state in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
+
+    def _end_boost_if_unreachable(self, climate_state: Any) -> None:
+        """End the setpoint boost while the unit cannot be reached.
+
+        The boost only acts on a run that is going, and a unit that cannot be seen is
+        not known to be running one: its steps would only pile up, and the first command
+        after the gap would carry all of them. The run starts again when the unit does.
+        A tick that cannot publish a new snapshot must not leave the old boost in the
+        one on show.
+        """
+        if not self._unit_unreachable(climate_state):
+            return
+        self._boost = BoostState()
+        if self.comfort is not None and self.comfort.get("setpoint_boost"):
+            self.comfort = {
+                **self.comfort,
+                "setpoint_boost": 0.0,
+                "unit_setpoint": self.comfort.get("setpoint"),
+            }
 
     def _may_decide(
         self, now: datetime, *, force: bool, source: str, arrival: bool = False
@@ -4276,13 +4304,15 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         plain heat branch (row 1) and the cool branch (row 3) of a live room are ever
         boosted, a coast window included: the coast decides whether a run starts, the
         boost only acts on one that is active. A held direction, fan, dry and off end
-        the run. A room switched off in the integration only ever gets here through
-        morning cooling, whose cool run is boosted like any other. A view that does not
-        act shows the committed level and moves nothing.
+        the run, and so does a unit that is missing, `unavailable` or `unknown`. A room
+        switched off in the integration only ever gets here through morning cooling,
+        whose cool run is boosted like any other. A view that does not act shows the
+        committed level (none while the unit cannot be reached) and moves nothing.
         """
         sent = decision.setpoint if decision.action in (ACTION_HEAT, ACTION_COOL) else None
         direction = NONE
-        if not shadow and decision.setpoint is not None:
+        reachable = not self._unit_unreachable(climate_state)
+        if not shadow and reachable and decision.setpoint is not None:
             if decision.action == ACTION_HEAT and decision.row == 1:
                 direction = HEAT
             elif decision.action == ACTION_COOL and decision.row == 3:
@@ -4729,6 +4759,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # and the command.
         await self._async_refresh_forecast(dt_util.utcnow())
         climate_state = self.hass.states.get(self.climate_entity)
+        self._end_boost_if_unreachable(climate_state)
         if climate_state is None:
             self._decision_refusal = "climate entity missing"
             self._record_no_climate(source)
