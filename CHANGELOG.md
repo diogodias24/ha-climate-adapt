@@ -5,16 +5,19 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
-## 2026.12.14.2 - 2026-12-14
+## 2026.12.17.1 - 2026-12-17
 
 ### Fixed
 
-- **Setpoint boost: the 30-minute window now slides.** The rise was measured from the first reading since the run started (or the last step) for as long as no step happened. A room that climbed 1 K early in a run and then stalled 1 K short of the setpoint kept that early climb on the books and was never boosted; it is now judged on the last 30 minutes. A step still restarts the window, and the 30-minute wait, the 1.0 K gap and the 0.3 K rise are as they were.
-- **Setpoint boost: a room switched off in ClimateAdapt ends its boost.** The level stayed stored while the room was off, so switching it on again resumed the old run and stepped again at once. Switching the room off or on now starts the staircase again from the plain setpoint.
+- **Setpoint boost: the 30-minute window now slides.** The rise was measured from the first reading since the run started (or the last step) for as long as no step happened. A room that climbed 1 K early in a run and then stalled more than 1 K short of the setpoint kept that early climb on the books and was never boosted; it is now judged on the last 30 minutes. A step still restarts the window, and the 30-minute wait, the 1.0 K gap and the 0.3 K rise are as they were.
+- **Setpoint boost: a room switched off in ClimateAdapt ends its boost.** The level stayed stored while the room was off, so switching it on again resumed the old run and stepped again at once. Switching the room off now ends the boost, and switching it on again starts from the plain setpoint. Switching on a room that is already on changes nothing. Switching off sends nothing, as before: the unit keeps the last setpoint it was sent.
+- **Setpoint boost: a fresh-air pause ends the boost.** The pause turned the unit off but kept the level, so the first command after it was still boosted.
 
 ### Changed
 
 - Documented: a unit whose temperature step is 1.0 is boosted in 1.0 K steps, and the Setpoint boost max is rounded down to its step.
+- **With a room sensor that reports in coarse steps (0.5 K, for example) the boost now steps more often.** This follows from the sliding window: a room that is warming or cooling steadily can look flat for 30 minutes on such a sensor, and on a long climb the boost can reach the Setpoint boost max although the unit is doing its job. If the room overshoots, lower the Setpoint boost max or switch the boost off. Sensors that report in 0.1 K steps are not affected.
+- Documented: Morning Cooling can run, and boost, a cooling run in a room that is switched off in ClimateAdapt.
 
 ## 2026.12.14.1 - 2026-12-14
 

@@ -164,6 +164,15 @@ class TestStepUp:
         # +0.3 on one reading only: that window reads as a rise, the next one does not.
         assert run([19.0, 19.0, 19.3, 19.0, 19.0]) == [0.0, 0.0, 0.0, 0.5, 0.5]
 
+    def test_a_coarse_sensor_hides_a_steady_climb_and_the_boost_steps(self) -> None:
+        # 0.8 K per hour is a healthy climb (0.4 K per window). A 0.1 K sensor shows it;
+        # a 0.5 K sensor is flat for half an hour at a time, which reads as a stall.
+        # A known limit of the sliding window, described in how-it-works: on a climb this
+        # long (4.5 K) it reaches the cap.
+        climb = [16.5 + 0.2 * index for index in range(20)]
+        assert max(run([round(room, 1) for room in climb])) == 0.0
+        assert max(run([int(room / 0.5 + 1e-9) * 0.5 for room in climb])) == 2.0
+
     def test_the_readings_kept_are_the_window_and_no_more(self) -> None:
         state = BoostState()
         for index in range(40):
