@@ -214,6 +214,8 @@ def coordinator(hass: HomeAssistant, mock_config_entry_with_outside):
     coord.humidity = 50.0
     coord.target_temp = 22.5
     coord.last_direction_change = None
+    # The tests jump past the stale window; the recovery hold has its own file.
+    coord.recovery_hold_minutes = 0
     return coord
 
 

@@ -16,7 +16,7 @@ from custom_components.climate_adapt.const import (
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_room
 
 CLIMATE = "climate.office_ac"
 
@@ -73,7 +73,7 @@ class TestTurnOffInBand:
     ) -> None:
         """target_temp is never None, not even untouched at its default."""
         _in_band(coordinator, keep_on=False, target=DEFAULT_TARGET_TEMP)
-        coordinator.temperature = coordinator.perceived_temp = DEFAULT_TARGET_TEMP
+        set_room(hass, coordinator, DEFAULT_TARGET_TEMP, 45.0)
         register_climate(hass, calls := [])
 
         await decide(hass, coordinator, HVAC_MODE_COOL)
@@ -132,7 +132,7 @@ class TestTurnOffInBand:
     ) -> None:
         """Turn-off belongs to the in-band branch only."""
         _in_band(coordinator, keep_on=False)
-        coordinator.temperature = coordinator.perceived_temp = 29.0
+        set_room(hass, coordinator, 29.0, 45.0)
         register_climate(hass, calls := [])
 
         await decide(hass, coordinator, HVAC_MODE_COOL)

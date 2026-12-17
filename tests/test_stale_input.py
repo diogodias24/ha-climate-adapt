@@ -125,13 +125,13 @@ class TestFreshnessClock:
         """A room legitimately parked at one value must keep being controlled.
 
         `last_updated` only advances on a change, so 21 minutes at a
-        constant 22.0 C must not abort the loop on a perfectly good room.
+        constant 26.0 C must not abort the loop on a perfectly good room.
         """
         _prepare(coordinator)
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, calls := [])
 
-        state = _temp_state("22.0", updated_min_ago=21, reported_min_ago=1)
+        state = _temp_state("26.0", updated_min_ago=21, reported_min_ago=1)
         with _with_temp_state(hass, state):
             await _decide(hass, coordinator)
 
@@ -273,14 +273,14 @@ class TestStaleLedger:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, [])
 
-        with _with_temp_state(hass, _temp_state("22.0")):
+        with _with_temp_state(hass, _temp_state("26.0")):
             await _decide(hass, coordinator)
         sent = coordinator.last_sent_command
         assert sent is not None
         assert sent["mode"] == "cool"
 
         coordinator.last_adaptation = None
-        with _with_temp_state(hass, _temp_state("22.0", reported_min_ago=150)):
+        with _with_temp_state(hass, _temp_state("26.0", reported_min_ago=150)):
             await _decide(hass, coordinator)
 
         assert coordinator.last_sent_command == sent
@@ -493,7 +493,7 @@ class TestForcedSendOnStaleInput:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, calls := [])
 
-        with _with_temp_state(hass, _temp_state("22.0", reported_min_ago=180)):
+        with _with_temp_state(hass, _temp_state("26.0", reported_min_ago=180)):
             await _send_now(hass, coordinator)
 
         assert len(calls) == 1
@@ -509,7 +509,7 @@ class TestForcedSendOnStaleInput:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, [])
 
-        with _with_temp_state(hass, _temp_state("22.0", reported_min_ago=180)):
+        with _with_temp_state(hass, _temp_state("26.0", reported_min_ago=180)):
             await _send_now(hass, coordinator)
 
         entry = coordinator.command_history[-1]
@@ -577,7 +577,7 @@ class TestForcedSendOnStaleInput:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, calls := [])
 
-        with _with_temp_state(hass, _temp_state("22.0")):
+        with _with_temp_state(hass, _temp_state("26.0")):
             await _send_now(hass, coordinator)
 
         assert len(calls) == 1
@@ -595,12 +595,12 @@ class TestForcedSendOnStaleInput:
         hass.states.async_set(CLIMATE_ENTITY, "cool", {"temperature": 22.0})
         _register(hass, [])
 
-        with _with_temp_state(hass, _temp_state("22.0", reported_min_ago=180)):
+        with _with_temp_state(hass, _temp_state("26.0", reported_min_ago=180)):
             await _send_now(hass, coordinator)
         assert coordinator.command_history[-1]["stale_input"] is True
 
         coordinator.last_adaptation = None
-        with _with_temp_state(hass, _temp_state("22.0")):
+        with _with_temp_state(hass, _temp_state("26.0")):
             await _decide(hass, coordinator)
 
         entry = coordinator.command_history[-1]

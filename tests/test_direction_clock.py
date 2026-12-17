@@ -30,7 +30,7 @@ from custom_components.climate_adapt.const import (
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 from custom_components.climate_adapt.decision import DIRECTION_DWELL_MINUTES
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_room
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -66,6 +66,7 @@ async def _tick(
 ) -> None:
     """One decision against a unit running the last direction it was sent (heat at first)."""
     coordinator.last_adaptation = None
+    set_room(hass, coordinator, PERCEIVED)  # the sensor keeps reporting
     await decide(hass, coordinator, unit or coordinator.last_run_direction or HVAC_MODE_HEAT)
 
 

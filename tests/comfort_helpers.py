@@ -47,6 +47,20 @@ def register_climate(hass: HomeAssistant, calls: list[ServiceCall]) -> None:
         hass.services.async_register("climate", service, _capture)
 
 
+def set_room(
+    hass: HomeAssistant,
+    coordinator: ClimateAdaptCoordinator,
+    room: float,
+    humidity: float = 50.0,
+) -> None:
+    """Put the room at a reading: in the sensors, which a decision reads, and as last read."""
+    hass.states.async_set(coordinator.temp_sensor, str(room))
+    hass.states.async_set(coordinator.humidity_sensor, str(humidity))
+    coordinator.temperature = coordinator.perceived_temp = room
+    coordinator.perceived_temp_valid = True
+    coordinator.humidity = humidity
+
+
 def prepare_live(
     coordinator: ClimateAdaptCoordinator,
     *,
@@ -64,10 +78,7 @@ def prepare_live(
     coordinator.hvac_mode = hvac_mode
     coordinator.keep_climate_on = keep_on
     coordinator.dry_mode_enabled = dry
-    coordinator.temperature = room
-    coordinator.perceived_temp = room
-    coordinator.perceived_temp_valid = True
-    coordinator.humidity = humidity
+    set_room(coordinator.hass, coordinator, room, humidity)
     coordinator.last_adaptation = None
     coordinator.enabled = True
 

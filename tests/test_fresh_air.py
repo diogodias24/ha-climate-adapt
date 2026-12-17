@@ -38,7 +38,7 @@ from custom_components.climate_adapt.fresh_air import (
 )
 
 from .comfort_helpers import decide as drive
-from .comfort_helpers import prepare_live, register_climate, seed_running_mean
+from .comfort_helpers import prepare_live, register_climate, seed_running_mean, set_room
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -787,8 +787,7 @@ class TestTheMorningArmException:
         await drive(hass, coordinator, "off")
         calls.clear()
         coordinator._morning_run = True
-        coordinator.temperature = 20.0
-        coordinator.perceived_temp = 20.0
+        set_room(hass, coordinator, 20.0, 60.0)
         coordinator.last_adaptation = None
         await drive(hass, coordinator, "cool", RUNNING)
         assert [c.service for c in calls] == ["turn_off"]

@@ -15,7 +15,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.helpers import entity_registry as er
@@ -174,6 +175,14 @@ def office(hass, mock_config_entry, calls, weather, freezer):
     coordinator.async_stop_periodic()
 
 
+def _feels(perceived: float) -> Any:
+    """Make the room feel like `perceived`: a decision works it out from the sensors again."""
+    return patch(
+        "custom_components.climate_adapt.coordinator.calculate_perceived_temperature",
+        return_value=perceived,
+    )
+
+
 async def _tick(
     hass: HomeAssistant,
     coordinator: ClimateAdaptCoordinator,
@@ -183,11 +192,11 @@ async def _tick(
     perceived: float,
     attrs: dict | None = None,
 ) -> None:
-    coordinator.temperature = room
-    coordinator.perceived_temp = perceived
     hass.states.async_set(TEMP, str(room))
     coordinator.last_adaptation = None
-    await drive(hass, coordinator, unit, attrs or NO_FAN)
+    with _feels(perceived):
+        await drive(hass, coordinator, unit, attrs or NO_FAN)
+    assert coordinator.perceived_temp == perceived
 
 
 class TestAHumidWarmRoom:
@@ -301,22 +310,23 @@ class TestMorningCooling:
         yield
         dt_util.set_default_time_zone(previous)
 
-    def _room(self, coordinator: ClimateAdaptCoordinator, room: float, perceived: float):
+    def _room(self, coordinator: ClimateAdaptCoordinator, room: float):
         prepare_live(coordinator, mode="auto", room=room, humidity=60.0)
         # Written after the clock moved, so the room sensor is not stale.
         coordinator.hass.states.async_set(TEMP, str(room))
         seed_running_mean(coordinator, 22.0)
         coordinator.enabled = False
         coordinator.morning_cooling_enabled = True
-        coordinator.perceived_temp = perceived
 
     @pytest.mark.asyncio
     async def test_a_room_under_the_start_waits_even_if_it_feels_hot(
         self, hass, office, calls, freezer
     ) -> None:
         freezer.move_to(MORNING)
-        self._room(office, 24.0, 28.0)
-        await drive(hass, office, "off", FULL)
+        self._room(office, 24.0)
+        with _feels(28.0):
+            await drive(hass, office, "off", FULL)
+        assert office.perceived_temp == 28.0
         assert calls == []
 
     @pytest.mark.asyncio
@@ -324,8 +334,10 @@ class TestMorningCooling:
         self, hass, office, calls, freezer
     ) -> None:
         freezer.move_to(MORNING)
-        self._room(office, 24.9, 18.5)
-        await drive(hass, office, "off", FULL)
+        self._room(office, 24.9)
+        with _feels(18.5):
+            await drive(hass, office, "off", FULL)
+        assert office.perceived_temp == 18.5
         assert [c.data["hvac_mode"] for c in calls if "hvac_mode" in c.data] == ["fan_only"]
 
     def test_the_start_is_the_room_temperature_setting(self) -> None:

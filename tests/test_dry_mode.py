@@ -21,7 +21,7 @@ from custom_components.climate_adapt.comfort import (
 from custom_components.climate_adapt.const import HVAC_MODE_COOL
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 
-from .comfort_helpers import decide, prepare_live, register_climate
+from .comfort_helpers import decide, prepare_live, register_climate, set_room
 
 HUMID = 67.0
 NORMAL = 50.0
@@ -157,7 +157,7 @@ class TestDryRow:
     ) -> None:
         """Humidity sensor missing -> dry row inert."""
         prepare_live(coordinator, room=24.0, keep_on=True, dry=True)
-        coordinator.humidity = None
+        hass.states.async_remove(coordinator.humidity_sensor)
 
         await decide(hass, coordinator, HVAC_MODE_COOL)
 
@@ -186,13 +186,13 @@ class TestDryRow:
         await decide(hass, coordinator, "dry")
         assert coordinator.dry_active is True
 
-        coordinator.humidity = HELD
+        set_room(hass, coordinator, 24.0, HELD)
         coordinator.last_adaptation = None
         await decide(hass, coordinator, "dry")
         assert [c.data["hvac_mode"] for c in calls] == ["dry", "dry"]
         assert coordinator.dry_active is True
 
-        coordinator.humidity = NORMAL
+        set_room(hass, coordinator, 24.0, NORMAL)
         coordinator.last_adaptation = None
         await decide(hass, coordinator, "dry")
         assert [c.service for c in calls] == ["set_hvac_mode", "set_hvac_mode", "turn_off"]
