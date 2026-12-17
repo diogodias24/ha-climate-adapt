@@ -5,6 +5,17 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.17.2 - 2026-12-17
+
+### Fixed
+
+- **A change made while the forecast is being read is no longer missed.** Reading the weather forecast can take several seconds. A room switched off or a unit changed by hand in that time was not noticed, and the command was still sent; a unit that had stopped could be started again in dry mode. The forecast is now read first, and the room, the unit and every check are read after it.
+- **A room temperature sensor that has been removed blocks automatic commands**, like one that is unavailable. Send Now and a manual change in Hybrid still send on the last good reading, and the command is labelled as forced in the ledger.
+- **Nothing is sent to a climate entity that has been removed.** That was already so for one that was gone before the decision started; it now also covers one that goes while the forecast is being read. Automatic decisions record the skip in the ledger.
+- **A reading of `inf` or `nan` no longer counts as a number.** An infinite room temperature could start cooling or heating. It now blocks automatic commands like any other reading that is not a number.
+- **Send Now and a manual change in Hybrid no longer choose dry mode from a humidity reading that is gone.**
+- Send Now says "no room temperature yet" when the room has never had a reading.
+
 ## 2026.12.17.1 - 2026-12-17
 
 ### Fixed
