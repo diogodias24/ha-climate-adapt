@@ -27,7 +27,8 @@ Climate On does not hold a cooling unit. The coast result never reads heat load.
 never blocks heat: a room under the band's low edge is never in a coast window, and in
 a coast window heat starts at the heat start edge exactly (``heat_band``; the low edge
 unless the room's heat start point moves it): neither the heat dead-zone nor the
-empty-room widening applies, since a dip there does not recover on its own. A room that reaches a ceiling while it would coast is latched out of it
+empty-room widening applies, since a dip there does not recover on its own. A room
+that reaches a ceiling while it would coast is latched out of it
 (``coast_overridden``) until the normal ladder leaves cool, so a room
 hovering at the ceiling cannot short-cycle the compressor.
 
