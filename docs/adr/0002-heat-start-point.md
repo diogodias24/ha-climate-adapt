@@ -32,7 +32,10 @@ guard's bypass, the band shown to the user and the learning that reads it.
 ## Consequences
 
 - A start point set above the low edge leaves the mild-weather exit nearly or wholly
-  unused (at 1.0 K it falls on the heat setpoint). That is the point of the setting.
+  unused. That is the point of the setting. At 1.0 K the exit is `Tc - 0.5`: the heat
+  setpoint when that is on the unit's step grid or rounds down to it (the 0.5 K floor
+  then lowers the start edge to match), and up to half a step under the setpoint when it
+  rounds up (Tc 21.3 on a 0.5 step unit: released at 20.8, setpoint 21.0).
 - A start point under the low edge (2.5 or 3.0) leaves a room under the band without heat
   until it passes the start point. The exit still never releases a run under the band.
 - `heat_band()` takes the unit's step, so the published heat start
