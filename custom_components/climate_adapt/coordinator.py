@@ -1255,6 +1255,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.data = self.build_state()
         self.async_update_listeners()
 
+    async def async_set_enabled(self, enabled: bool) -> None:
+        """Switch the room on or off in the integration. Saves; sends nothing.
+
+        A change ends the setpoint boost: the next run starts again from the plain
+        setpoint, as after a restart. Setting the state the room already has changes
+        nothing: an automation may repeat it.
+        """
+        if enabled != self.enabled:
+            self._boost = BoostState()
+        self.enabled = enabled
+        await self.async_save()
+
     async def async_set_setpoint_boost(
         self, *, enabled: bool | None = None, limit: float | None = None
     ) -> None:
@@ -1645,7 +1657,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         it a minute later does not restart the unit. The one command sent is a
         single turn-off, and only for a unit this integration is running (a room
         that is on, or one that morning cooling started) and the user has not
-        taken over by hand.
+        taken over by hand. Every pause ends the setpoint boost, also when no
+        turn-off is sent (a unit that is unavailable now).
         """
         self.fresh_air_until = now + timedelta(minutes=self.fresh_air_minutes)
         self._schedule_fresh_air_end()
@@ -1667,6 +1680,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._morning_run = False
             self._effect_run = None
             self._actuation = Actuation()
+        self._boost = BoostState()
         await self.async_save()
         self.data = self.build_state()
         self.async_update_listeners()
@@ -4223,9 +4237,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         is never touched, only the reason sentence when the unit is set off it. Only the
         plain heat branch (row 1) and the cool branch (row 3) of a live room are ever
         boosted, a coast window included: the coast decides whether a run starts, the
-        boost only acts on one that is active. A held direction, fan, dry, off and a
-        room switched off in the integration end the run. A view that does not act
-        shows the committed level and moves nothing.
+        boost only acts on one that is active. A held direction, fan, dry and off end
+        the run. A room switched off in the integration only ever gets here through
+        morning cooling, whose cool run is boosted like any other. A view that does not
+        act shows the committed level and moves nothing.
         """
         sent = decision.setpoint if decision.action in (ACTION_HEAT, ACTION_COOL) else None
         direction = NONE

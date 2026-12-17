@@ -1,6 +1,6 @@
 # ADR 0001: The setpoint boost changes the setpoint that is sent, not the target
 
-Status: accepted (2026-12-13)
+Status: accepted (2026-12-13), amended 2026-12-17 (see Amendments)
 
 ## Context
 
@@ -62,3 +62,17 @@ cooling); the command is what fails to deliver it.
   oscillate: the level only goes up on a flat room and only goes back near the target.
 - Not boosting is always safe: with the switch off, or the number at 0, the unit gets
   the plain setpoint exactly as before this change.
+
+## Amendments
+
+2026-12-17, correcting or refining the decision above:
+
+- Item 2: a step, up or down, is 0.5 K or the unit's own temperature step when that is larger, so 1.0 K
+  on a whole-degree unit. The movement is measured over a sliding window, from the newest reading that is at
+  least 30 minutes old, not from the start of the run. This catches a room that rose early and then stalled.
+  The cost is that a coarse sensor (0.5 K steps) can make a steady climb look flat, and on a long climb
+  the boost can then reach its cap. The cap and the step back bound the effect.
+- Item 3: the user's number is also rounded down to the unit's temperature step.
+- Item 5: a lowered limit does not end the boost, it brings the level down to the new limit. A limit of 0, or
+  the boost switch off, brings it to 0. "A switch off" also covers the room's Enabled switch, and a fresh-air
+  pause ends the boost too.

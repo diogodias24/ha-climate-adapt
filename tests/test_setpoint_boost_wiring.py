@@ -18,11 +18,14 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.climate_adapt import coordinator as coordinator_module
 from custom_components.climate_adapt.const import DOMAIN
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
 from custom_components.climate_adapt.night_coast import CoastInputs
+from custom_components.climate_adapt.setpoint_boost import BoostState
 
 from .comfort_helpers import FULL_UNIT, prepare_live, register_climate
 
@@ -298,6 +301,55 @@ class TestResets:
         assert bst(coordinator) == 0.0
         sent = await run(hass, coordinator, calls, freezer, [19.0] * 3)
         assert sent == [21.0, 21.0, 21.5]
+
+    async def test_a_room_switched_off_mid_run_starts_from_zero_when_switched_on(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        await coordinator.async_set_enabled(False)
+        assert lvl(coordinator) == 0.0
+        await run(hass, coordinator, calls, freezer, [19.0] * 4)
+        assert lvl(coordinator) == 0.0
+        await coordinator.async_set_enabled(True)
+        sent = await run(hass, coordinator, calls, freezer, [19.0] * 3)
+        assert sent == [21.0, 21.0, 21.5]
+
+    async def test_switching_on_a_room_that_is_already_on_keeps_the_boost(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        await coordinator.async_set_enabled(True)
+        assert lvl(coordinator) == 1.0
+        sent = await run(hass, coordinator, calls, freezer, [19.0])
+        assert sent == [22.5]
+
+    async def test_a_fresh_air_pause_ends_it_and_the_next_run_starts_from_zero(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        await coordinator.async_start_fresh_air_pause(dt_util.utcnow())
+        assert calls[-1].service == "turn_off"
+        assert lvl(coordinator) == 0.0
+        before = len(calls)
+        await tick(hass, coordinator, freezer, 19.0, unit="off", minutes=30)
+        assert len(calls) == before
+        await tick(hass, coordinator, freezer, 19.0, unit="off", minutes=31)
+        assert _sent(calls, before) == 21.0
+        assert await run(hass, coordinator, calls, freezer, [19.0] * 2) == [21.0, 21.5]
+
+    async def test_a_fresh_air_pause_ends_it_when_the_unit_is_unavailable(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        hass.states.async_set(CLIMATE, "unavailable")
+        before = len(calls)
+        await coordinator.async_start_fresh_air_pause(dt_util.utcnow())
+        assert len(calls) == before
+        assert lvl(coordinator) == 0.0
 
     async def test_a_change_of_the_mode_selector_resets_it(
         self, hass, coordinator, calls, freezer
@@ -641,6 +693,27 @@ class TestTheEntities:
         assert state.attributes["max"] == 3.0
         assert state.attributes["step"] == 0.5
         assert state.attributes["unit_of_measurement"] == "K"
+
+    @pytest.mark.parametrize(
+        ("was_on", "turns_on"), [(True, False), (False, True), (True, True)]
+    )
+    async def test_the_room_switch_ends_a_boost_only_when_it_changes(
+        self, hass, live, mock_config_entry, was_on, turns_on
+    ) -> None:
+        boost = BoostState(level=1.0, run_start=dt_util.utcnow(), direction=1)
+        live.enabled = was_on
+        live._boost = boost
+        room_switch = er.async_get(hass).async_get_entity_id(
+            "switch", DOMAIN, f"{mock_config_entry.entry_id}_enabled"
+        )
+        await hass.services.async_call(
+            "switch",
+            "turn_on" if turns_on else "turn_off",
+            {"entity_id": room_switch},
+            blocking=True,
+        )
+        assert live.enabled is turns_on
+        assert live._boost == (BoostState() if was_on != turns_on else boost)
 
     async def test_the_switch_and_number_drive_the_coordinator_and_send_nothing(
         self, hass, live, calls

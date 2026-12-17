@@ -1,4 +1,5 @@
 ---
+name: architect
 description: Design a feature or larger change before any code. Writes plans/<feature>.md and stops for approval.
 argument-hint: "[path to a brief | \"what to build\"]"
 disable-model-invocation: true

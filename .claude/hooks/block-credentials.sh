@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # block-credentials.sh: PreToolUse hook on Bash. Always on (committed in .claude/settings.json).
 #
-# When the command is a `git commit`, scans what would be committed (the staged
-# diff, plus tracked changes when -a/--all is used) for credentials. A hit prints
+# When the command is a `git commit`, scans everything git could commit for credentials:
+# staged and unstaged changes and untracked files, but not ignored ones. The hook runs before
+# the command, so a `git add` in the same command has not happened yet. A hit prints
 # the reason on stderr and exits 2: Claude Code blocks the commit and shows the
 # reason to Claude. Secrets are never printed in full (first 4 characters only).
 #
@@ -18,11 +19,14 @@
 # `changeme`, `example`, `xxxx`, `<token>`, `${VAR}` / `$(cmd)` at the start of the value.
 # Escape hatch for a known false positive: `allow-secret` in a comment on that line.
 #
-# Limit: this only runs when Claude commits through its Bash tool. Commits from your own
-# terminal or IDE are not covered; use a git pre-commit hook for that.
+# Limits: not seen are ignored files added with `git add -f`, files the same command creates, and
+# another repository (`git -C`). This only runs when Claude commits through its Bash tool. Commits
+# from your own terminal or IDE are not covered; use a git pre-commit hook for that.
 
 set -uo pipefail
+export LC_ALL=C  # bytes, not characters: macOS tr and awk stop at text that is not UTF-8
 . "$(dirname "$0")/_lib.sh"
+require_jq
 read_input
 
 CMD="$(json_get tool_input.command)"
@@ -33,22 +37,18 @@ C="$(printf '%s' "$CMD" | tr '\n\t' '  ' | tr -s ' ')"
 printf '%s' "$C" | grep -qE '(^|[;&|( ])git( [^;&|]*)? commit( |$)' || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 
-# `git commit -a` / `--all` also commits unstaged changes to tracked files.
-ALL=0
-printf '%s' "$C" | grep -qE ' (-[a-zA-Z]*a[a-zA-Z]*|--all)( |$)' && ALL=1
-
 # quotePath=false: names with spaces or non-ASCII characters stay readable for the regexes.
 G=(git -c core.quotePath=false)
-FILES="$("${G[@]}" diff --cached --name-only --diff-filter=ACMR 2>/dev/null)"
-DIFF="$("${G[@]}" diff --cached -U0 --no-color --diff-filter=ACMR 2>/dev/null)"
-if [ "$ALL" = 1 ]; then
-  FILES="$FILES"$'\n'"$("${G[@]}" diff --name-only --diff-filter=ACMR 2>/dev/null)"
-  DIFF="$DIFF"$'\n'"$("${G[@]}" diff -U0 --no-color --diff-filter=ACMR 2>/dev/null)"
-fi
+FILES="$("${G[@]}" diff --cached --name-only --diff-filter=ACMR 2>/dev/null
+  "${G[@]}" diff --name-only --diff-filter=ACMR 2>/dev/null
+  "${G[@]}" ls-files --others --exclude-standard 2>/dev/null)"
+FILES="$(printf '%s\n' "$FILES" | sort -u)"
+DIFF="$("${G[@]}" diff --cached -U0 --no-color --diff-filter=ACMR 2>/dev/null
+  "${G[@]}" diff -U0 --no-color --diff-filter=ACMR 2>/dev/null)"
 
 FOUND=""
 add() { FOUND="${FOUND}  - $1"$'\n'; }
-mask() { printf '%s' "${1:0:4}****"; }
+mask() { if [ "${#1}" -ge 8 ]; then printf '%s' "${1:0:4}****"; else printf '****'; fi; }
 TAB=$'\t'
 
 # 1. Credential-shaped file names (templates like .env.example are fine).
@@ -60,6 +60,8 @@ done <<< "$BAD_NAMES"
 
 # 2. Credential-shaped content on added lines, as "file<TAB>line".
 ADDED="$(printf '%s\n' "$DIFF" | awk '/^\+\+\+ /{f=substr($0,7);next} /^\+/{print f "\t" substr($0,2)}')"
+# Untracked text files count as added in full.
+ADDED="$ADDED"$'\n'"$(git ls-files -z --others --exclude-standard | xargs -0 grep -IH --null -- '' 2>/dev/null | tr '\0' '\t')"
 
 # Secret VALUES that are clearly not real. `example` is a substring on purpose: AWS's
 # documented key ends in EXAMPLE. `${`/`$(` only count at the start of the value.
@@ -109,9 +111,9 @@ fi
 
 if [ -n "$FOUND" ]; then
   {
-    echo "Blocked by .claude/hooks/block-credentials.sh: this commit would include credentials."
+    echo "Blocked by .claude/hooks/block-credentials.sh: credentials in files that git could commit."
     printf '%s' "$FOUND"
-    echo "Remove them (use env vars or a secret manager) and unstage the file."
+    echo "Remove them (use env vars or a secret manager) or add the file to .gitignore."
     echo "Known false positive? Add 'allow-secret' in a comment on that line."
   } >&2
   exit 2
