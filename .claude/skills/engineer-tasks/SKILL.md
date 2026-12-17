@@ -1,4 +1,5 @@
 ---
+name: engineer-tasks
 description: Split an approved plan into small test-first tasks with acceptance criteria, written into plans/<feature>.md. No implementation.
 argument-hint: "[feature]"
 disable-model-invocation: true

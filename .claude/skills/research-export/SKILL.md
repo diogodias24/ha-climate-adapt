@@ -1,4 +1,5 @@
 ---
+name: research-export
 description: Write a structured problem document (goal, blocker, stack, attempts, code, questions) for an external expert or colleague.
 argument-hint: "\"topic\""
 disable-model-invocation: true
