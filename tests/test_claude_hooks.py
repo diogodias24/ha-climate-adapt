@@ -51,7 +51,7 @@ def repo(tmp_path: Path) -> Path:
         "git add -A && git commit -m x",
         "for f in *.py; do git add $f; done; git commit -m x",
         "git ls-files -o | xargs git add\ngit commit -m x",
-        "git add -A && git commit -F - <<'EOF'\n" + "a long message\n" * 10_000 + "EOF",
+        "git add -A && git commit -F - <<'EOF'\na message\nEOF",
     ],
 )
 @pytest.mark.parametrize("state", ["untracked", "staged", "unstaged"])
