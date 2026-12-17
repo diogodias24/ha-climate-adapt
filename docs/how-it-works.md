@@ -63,7 +63,7 @@ The band is not where a unit starts; it is where the room is considered comforta
 
 | Edge | Where | Why |
 | --- | --- | --- |
-| Heat starts | Below the band's low edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there neither the dead-zone nor the empty-room widening applies and heat starts under the low edge exactly |
+| Heat starts | Below the heat start edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off). The heat start edge is the comfort temperature minus the Heat Start Below Comfort number (default 2.0, which is the band's low edge; 1.0 to 3.0 in 0.5 steps) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there neither the dead-zone nor the empty-room widening applies and heat starts under the heat start edge exactly |
 | Cooling starts | Above the comfort temperature by 0.8 | Well under the band top, so there is room to try the fan first |
 | Band top (ceiling for the fan) | Comfort temperature plus 1.5 | Where the fan is no longer enough |
 
@@ -73,7 +73,13 @@ If a motion (occupancy) sensor is enabled, a room counts as empty only when the 
 
 When the sensor goes from `off` to `on` and the unit is off, the room is evaluated at once instead of waiting for the next interval. At most one such evaluation happens per room every 5 minutes; extra events are dropped, not queued. A unit that is already running is never evaluated this way. An arrival does not complete a direction change that the regular ticks were confirming, and during an active night coast an arrival is held to the normal interval.
 
-If both the dead-zone and the empty-room widening apply to heat, the larger one is used; they do not add. In a night coast window neither applies to heat: an empty room starts heat at the band's low edge like an occupied one. Cooling keeps the widening.
+If both the dead-zone and the empty-room widening apply to heat, the larger one is used; they do not add. In a night coast window neither applies to heat: an empty room starts heat at the heat start edge like an occupied one. Cooling keeps the widening.
+
+### Heat start below comfort
+
+The Heat Start Below Comfort number (per room, default 2.0 K, 1.0 to 3.0 in 0.5 steps) moves only where heating starts. At 2.0 heat starts at the band's low edge, as it always has. At 1.0 with a comfort temperature of 21.0 heat starts under 20.0 instead of 19.0, and in a night coast window a room at 20.1 stays off while one at 19.9 heats to 20.5. Outside a coast window the dead-zone and the empty-room widening are measured from the new edge (20.0 - 0.4 = 19.6 by default).
+
+Nothing else moves: the comfort temperature, the band, the heat setpoint, cooling, the coast window (still judged on the band's low edge) and the setpoint boost stay where they are. Heat never starts closer than 0.5 under the heat setpoint the unit is sent: on a unit that takes whole degrees, a setpoint that is rounded down lowers the start with it, so the unit cannot stop and start again on a tenth of a degree. The value is saved with the room, so a restart or a reload keeps it; a saved value that cannot be read is 2.0.
 
 ## The decision ladder
 
@@ -116,9 +122,9 @@ Cooling is never started while the room is below 23.5, whatever the band says. C
 
 Heat starts when the room is under the heat start (see the table above). Once started, it is latched until the room reaches the heat setpoint (comfort temperature minus 0.5), so a room that has just entered the band does not stop heating too early.
 
-There is one early exit: when it is mild outside, the latch is released once the room is at least 0.5 above the band's low edge and the outside is 18.0 or more. This only ends a heat run that is already going; it never changes when heating starts. An unreadable outside sensor means the full run continues.
+There is one early exit: when it is mild outside, the latch is released once the room is at least 0.5 above the band's low edge and the outside is 18.0 or more. With Heat Start Below Comfort under 2.0 the 0.5 is measured from the heat start edge instead, so a run is never released just after it starts; at 1.0 the exit falls on the heat setpoint and the run always goes to it. This only ends a heat run that is already going; it never changes when heating starts. An unreadable outside sensor means the full run continues.
 
-Heat is first in the ladder and night coast never blocks it: in a coast window the heat dead-zone does not apply, and a room under the band's low edge is never coasting.
+Heat is first in the ladder and night coast never blocks it: in a coast window the heat dead-zone does not apply, and a room under the band's low edge is never coasting. A coasting room with the unit off says where heating starts at the end of its reason ("...; heating starts under 20.0 C").
 
 ### Setpoint boost
 
