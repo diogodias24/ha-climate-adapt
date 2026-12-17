@@ -14,3 +14,7 @@ build/
 *.env
 .env
 .DS_Store
+
+# Claude Code, local only
+.claude/settings.local.json
+plans/
