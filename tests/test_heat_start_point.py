@@ -44,8 +44,8 @@ from custom_components.climate_adapt.factors import round_half_to_step
 from custom_components.climate_adapt.night_coast import CoastInputs
 from custom_components.climate_adapt.setpoint_boost import HEAT, MOVED_UP, BoostState, step_boost
 
+from .comfort_helpers import FULL_UNIT, prepare_live, register_climate
 from .comfort_helpers import decide as drive
-from .comfort_helpers import prepare_live, register_climate
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -564,6 +564,34 @@ class TestTheRoom:
         assert coordinator.comfort["heat_starts_below"] == pytest.approx(19.6)
         assert coordinator.comfort["heat_start_below"] == 1.0
         assert coordinator.comfort["band_low"] == LOW
+
+    @pytest.mark.parametrize(
+        ("step", "starts_below"),
+        [(1.0, 19.8), (0.5, 19.6), (0.25, 19.8), (0.1, 19.8)],
+    )
+    async def test_the_gap_is_kept_on_the_units_own_step(
+        self,
+        hass: HomeAssistant,
+        coordinator: ClimateAdaptCoordinator,
+        step: float,
+        starts_below: float,
+    ) -> None:
+        # Tc 21.2 at 1.0 K: edge 20.2, and the 0.4 K dead zone starts heat under 19.8.
+        # The 20.7 setpoint is 21.0 on a 1.0 grid and 20.75 on a 0.25 grid, both clear of
+        # the gap; on a 0.5 grid it is 20.5, so the edge comes down to 20.0.
+        unit = {**FULL_UNIT, "target_temp_step": step}
+        register_climate(hass, calls := [])
+        coordinator.heat_start_below = 1.0
+        prepare_live(coordinator, target=21.2, room=starts_below)
+        await drive(hass, coordinator, "off", unit)
+        assert calls == []
+        assert coordinator.comfort["heat_starts_below"] == pytest.approx(starts_below)
+
+        prepare_live(coordinator, target=21.2, room=round(starts_below - 0.1, 1))
+        await drive(hass, coordinator, "off", unit)
+        assert [(c.data["hvac_mode"], c.data["temperature"]) for c in calls] == [
+            (HVAC_MODE_HEAT, pytest.approx(round_half_to_step(20.7, step)))
+        ]
 
     async def test_diagnostics_report_it(self, hass: HomeAssistant, mock_config_entry) -> None:
         await _setup(hass, mock_config_entry)
