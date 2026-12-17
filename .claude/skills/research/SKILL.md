@@ -1,4 +1,5 @@
 ---
+name: research
 description: Rigorous research in 3 cycles (hypothesis, 5+ searches, refutation, refinement) that ends in a findings artifact. Changes no code.
 argument-hint: "\"question to research\""
 disable-model-invocation: true
@@ -10,7 +11,7 @@ Question: $ARGUMENTS
 
 A scientific approach to a technical question. It prevents jumping to conclusions by forcing a cycle of hypothesis, evidence and self-correction.
 
-**Do not modify any code file during this command. Output findings only.**
+**Do not modify any code file while this skill runs. Output findings only.**
 
 No question given → ask: `What should I research?`
 

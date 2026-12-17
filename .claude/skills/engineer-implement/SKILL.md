@@ -1,4 +1,5 @@
 ---
+name: engineer-implement
 description: Implement the tasks in plans/<feature>.md test-first (red, green, verify, refactor).
 argument-hint: "<feature> [task id]"
 disable-model-invocation: true

@@ -1,4 +1,5 @@
 ---
+name: start-session
 description: Open a work session on a planned feature. Loads the plan and last handoff, checks the baseline, agrees the goal.
 argument-hint: "[feature]"
 disable-model-invocation: true

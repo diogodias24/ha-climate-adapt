@@ -1,4 +1,5 @@
 ---
+name: next-session
 description: Close the open work session. Runs the quality gate, updates the plan and writes the handoff.
 argument-hint: "[note about where you stopped]"
 disable-model-invocation: true

@@ -9,6 +9,8 @@ python -m venv .venv
 .venv/bin/pip install -r requirements_dev.txt
 ```
 
+If you use Claude Code here, also install `jq`: the hooks in `.claude/hooks/` need it and block commands without it.
+
 ## Checks
 
 Run these before opening a pull request; CI runs the same commands.
