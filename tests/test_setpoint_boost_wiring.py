@@ -455,6 +455,105 @@ class TestResets:
         assert sent == STAIRCASE
 
 
+async def visit(
+    hass: HomeAssistant,
+    c: ClimateAdaptCoordinator,
+    freezer: Any,
+    unit: str | None,
+    path: str,
+    *,
+    room: float = 19.0,
+    minutes: float = 15,
+) -> None:
+    """One tick with the unit in `unit` (None: the entity is gone), by one of the two paths."""
+    freezer.tick(timedelta(minutes=minutes))
+    hass.states.async_set(ROOM, str(heq(room)))
+    c.temperature = c.perceived_temp = heq(room)
+    c.perceived_temp_valid = True
+    if unit is None:
+        hass.states.async_remove(CLIMATE)
+    elif unit in ("unavailable", "unknown"):
+        hass.states.async_set(CLIMATE, unit)
+    else:
+        hass.states.async_set(CLIMATE, unit_mode() if unit == "heat" else unit, FULL_UNIT)
+    if path == "update":
+        await c._async_update_data()
+    else:
+        await c.make_decision(hass.states.get(CLIMATE))
+
+
+@pytest.mark.usefixtures("both")
+class TestAnUnreachableUnitEndsTheBoost:
+    @pytest.mark.parametrize("path", ["decision", "update"])
+    @pytest.mark.parametrize("gone", ["unavailable", "unknown", None])
+    async def test_two_hours_out_of_reach_end_it_and_the_first_command_is_plain(
+        self, hass, coordinator, calls, freezer, *, gone, path
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        for _ in range(8):
+            await visit(hass, coordinator, freezer, gone, path)
+            assert lvl(coordinator) == 0.0
+        assert bst(coordinator) == 0.0
+        assert coordinator.comfort["unit_setpoint"] == coordinator.comfort["setpoint"]
+        # The first reading after a long gap may wait for a second one (input recovery).
+        sent = await run(hass, coordinator, calls, freezer, [19.0] * 2)
+        assert next(s for s in sent if s is not None) == 21.0
+        assert lvl(coordinator) == 0.0
+        assert bst(coordinator) == 0.0
+        assert heq(coordinator.comfort["unit_setpoint"]) == 21.0
+
+    @pytest.mark.parametrize("path", ["decision", "update"])
+    @pytest.mark.parametrize("gone", ["unavailable", None])
+    async def test_the_next_step_comes_a_full_thirty_minutes_after_the_return(
+        self, hass, coordinator, calls, freezer, *, gone, path
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        await visit(hass, coordinator, freezer, gone, path, minutes=5)
+        # The room readings from before the gap are old; the first tick back may not
+        # measure against them and step at once.
+        sent = await run(hass, coordinator, calls, freezer, [19.0] * 3, minutes=30)
+        assert sent == [21.0, 21.5, 22.0]
+        assert lvl(coordinator) == 1.0
+
+    @pytest.mark.parametrize("gone", ["unavailable", "unknown"])
+    async def test_a_run_that_starts_while_the_unit_is_out_of_reach_builds_no_level(
+        self, hass, coordinator, calls, freezer, gone
+    ) -> None:
+        for _ in range(12):
+            await visit(hass, coordinator, freezer, gone, "decision")
+            assert lvl(coordinator) == 0.0
+            assert bst(coordinator) == 0.0
+        sent = await run(hass, coordinator, calls, freezer, [19.0] * 3)
+        assert sent == [21.0, 21.0, 21.5]
+
+    async def test_a_reachable_unit_through_the_update_path_keeps_the_boost(
+        self, hass, coordinator, calls, freezer
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        assert lvl(coordinator) == 1.0
+        await visit(hass, coordinator, freezer, "heat", "update", minutes=1)
+        assert lvl(coordinator) == 1.0
+        assert await run(hass, coordinator, calls, freezer, [19.0]) == [22.5]
+
+    @pytest.mark.parametrize("gone", ["unavailable", "unknown"])
+    async def test_a_view_that_does_not_act_shows_no_boost_and_changes_nothing(
+        self, hass, coordinator, calls, freezer, gone
+    ) -> None:
+        await run(hass, coordinator, calls, freezer, FLAT[:6])
+        committed = coordinator._boost
+        assert committed.level != 0
+        hass.states.async_set(CLIMATE, gone)
+        view = coordinator._evaluate_comfort(
+            dt_util.utcnow(), hass.states.get(CLIMATE), shadow=False, allow_stale=False
+        )
+        assert view is not None
+        assert view.boost.level == 0.0
+        assert view.unit_setpoint == view.decision.setpoint
+        assert coordinator.comfort["setpoint_boost"] == 0.0
+        assert coordinator._boost == committed
+
+
 NIGHT = CoastInputs(night=True, forecast_min=9.0, forecast_hours=8, ceiling=25.0, margin=0.0)
 DUSK = replace(NIGHT, night=False, dusk=True, dusk_note="sun 4.0 deg, outside 6.0 K cooler")
 

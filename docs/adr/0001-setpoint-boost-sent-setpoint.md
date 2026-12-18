@@ -76,3 +76,8 @@ cooling); the command is what fails to deliver it.
 - Item 5: a lowered limit does not end the boost, it brings the level down to the new limit. A limit of 0, or
   the boost switch off, brings it to 0. "A switch off" also covers the room's Enabled switch, and a fresh-air
   pause ends the boost too.
+- Item 5: a climate entity that is missing, `unavailable` or `unknown` on a decision or an update also ends the
+  boost, and the Comfort sensor shows none. The rule is open-loop: it reads the room, and a unit that cannot be
+  reached cannot respond, so steps taken meanwhile would only pile up and the first command after the gap
+  would carry all of them. The run starts again from 0 when the unit is back, and the next step comes no
+  sooner than 30 minutes later. Whether a command is sent to an unavailable unit is not changed.
