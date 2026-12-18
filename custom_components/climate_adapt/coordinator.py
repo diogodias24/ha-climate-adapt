@@ -29,8 +29,12 @@ from .comfort import (
     COMFORT_OFFSET_MIN_C,
     COMFORT_OFFSET_STEP_C,
     DEFAULT_HEAT_DEAD_ZONE_C,
+    DEFAULT_HEAT_START_BELOW_C,
     HEAT_DEAD_ZONE_MAX_C,
     HEAT_DEAD_ZONE_MIN_C,
+    HEAT_START_BELOW_MAX_C,
+    HEAT_START_BELOW_MIN_C,
+    HEAT_START_BELOW_STEP_C,
     HUMIDITY_DRY_AIR,
     HUMIDITY_HUMID,
     HUMIDITY_NORMAL,
@@ -463,6 +467,11 @@ def _snap_comfort_offset(value: float) -> float:
     return round(value / COMFORT_OFFSET_STEP_C) * COMFORT_OFFSET_STEP_C + 0.0
 
 
+def _snap_heat_start_below(value: float) -> float:
+    """A heat start point on its step grid."""
+    return round(value / HEAT_START_BELOW_STEP_C) * HEAT_START_BELOW_STEP_C
+
+
 def _parse_stored_time(value: Any) -> datetime | None:
     """Return a stored ISO timestamp as a datetime, or None if unusable.
 
@@ -626,6 +635,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         # Heat starts only this many K under the band's low edge. Per
         # room, stored like the night coast settings; read at the next evaluation.
         self.heat_dead_zone = DEFAULT_HEAT_DEAD_ZONE_C
+        # How far under Tc heat starts (before the dead-zone). Stored the same way.
+        self.heat_start_below = DEFAULT_HEAT_START_BELOW_C
         # Setpoint boost: the switch and the limit are stored per room; the level
         # itself is run state and is deliberately not (a restart is a new run).
         self.setpoint_boost_enabled = True
@@ -979,6 +990,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._load_dusk_coast(stored)
             self._load_coast_fan(stored)
             self._load_heat_dead_zone(stored)
+            self._load_heat_start_below(stored)
             self._load_comfort_offset(stored)
             self._load_setpoint_boost(stored)
             self._load_recovery(stored)
@@ -1142,6 +1154,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             1,
         )
 
+    def _load_heat_start_below(self, stored: dict[str, Any]) -> None:
+        """Restore the heat start point: missing or unreadable is the default, a stray value
+        is clamped onto the grid."""
+        self.heat_start_below = _snap_heat_start_below(
+            clamp_setting(
+                stored.get("heat_start_below"),
+                HEAT_START_BELOW_MIN_C,
+                HEAT_START_BELOW_MAX_C,
+                DEFAULT_HEAT_START_BELOW_C,
+            )
+        )
+
     def _load_comfort_offset(self, stored: dict[str, Any]) -> None:
         """Restore the comfort offset: missing or unreadable is 0, a stray value is clamped."""
         self.comfort_offset = _snap_comfort_offset(
@@ -1250,6 +1274,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """
         self.heat_dead_zone = round(
             min(HEAT_DEAD_ZONE_MAX_C, max(HEAT_DEAD_ZONE_MIN_C, float(value))), 1
+        )
+        await self.async_save()
+        self.data = self.build_state()
+        self.async_update_listeners()
+
+    async def async_set_heat_start_below(self, value: float) -> None:
+        """Change how far under comfort heat starts. Saves and republishes; sends nothing.
+
+        Read at the next scheduled evaluation, like the heat dead-zone.
+        """
+        self.heat_start_below = _snap_heat_start_below(
+            min(HEAT_START_BELOW_MAX_C, max(HEAT_START_BELOW_MIN_C, float(value)))
         )
         await self.async_save()
         self.data = self.build_state()
@@ -1454,6 +1490,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
+                "heat_start_below": self.heat_start_below,
                 "comfort_offset": self.comfort_offset,
                 "setpoint_boost_enabled": self.setpoint_boost_enabled,
                 "setpoint_boost_max": self.setpoint_boost_max,
@@ -3763,7 +3800,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         if coasting is None:
             coasting = self._coast_window_now()
         offset = apply_comfort_offset(tc, self.comfort_offset, coasting=coasting)
-        return mean, comfort_band(offset.tc, idle, self.heat_dead_zone), offset
+        band = comfort_band(offset.tc, idle, self.heat_dead_zone, self.heat_start_below)
+        return mean, band, offset
 
     def _coast_window_now(self) -> bool:
         """Night or dusk as the next tick would read it, without moving the dusk memory."""
@@ -4167,7 +4205,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         )
         heat_load = self._read_heat_load()
         # The band the ladder judges heat on, so the comfort view and the offers agree.
-        band = heat_band(band, coast)
+        band = heat_band(band, coast, self.get_target_step())
         inp = DecisionInputs(
             now=now,
             room_temp=room,
@@ -4412,6 +4450,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "band_high": round(band.high, 2),
             "heat_starts_below": round(band.heat_start, 2),
             "heat_dead_zone": self.heat_dead_zone,
+            "heat_start_below": self.heat_start_below,
             "cool_starts_above": round(band.cool_start, 2),
             "comfort_offset": {
                 "base_comfort_temperature": round(offset.base_tc, 2),
@@ -5301,6 +5340,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_minutes": self.coast_fan_minutes,
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
+                "heat_start_below": self.heat_start_below,
                 "setpoint_boost_enabled": self.setpoint_boost_enabled,
                 "setpoint_boost_max": self.setpoint_boost_max,
                 "setpoint_boost": self._boost.level,

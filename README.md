@@ -151,6 +151,7 @@ Open the room under **Settings -> Devices & Services -> Climate Adapt -> Configu
 | Sensor staleness limit | Set it from how often your room sensor really reports (default 90 min). Control pauses when the reading is older. |
 | Motion sensor (and switch on **Enable motion**) | The unit starts later when the room has been empty for a while. |
 | Weather entity | Lets night coast read the hourly forecast. Night coast keeps the unit off on a night that will cool by itself. |
+| Heat Start Below Comfort (number on the room's device page) | How far under the comfort temperature heating starts. Default 2.0 (the band's low edge); 1.0 starts heat sooner and keeps the room warmer, 3.0 later. Nothing else changes. |
 | Phone offers | Asks on your phone ("turn the AC on?") instead of acting alone. Quiet hours keep it silent at night. Offers are only made while the room is in shadow mode (Enabled off). |
 
 Every option, with ranges and defaults, is in [docs/configuration.md](docs/configuration.md).

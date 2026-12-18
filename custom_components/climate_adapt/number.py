@@ -17,6 +17,9 @@ from .comfort import (
     HEAT_DEAD_ZONE_MAX_C,
     HEAT_DEAD_ZONE_MIN_C,
     HEAT_DEAD_ZONE_STEP_C,
+    HEAT_START_BELOW_MAX_C,
+    HEAT_START_BELOW_MIN_C,
+    HEAT_START_BELOW_STEP_C,
 )
 from .const import DOMAIN, MODE_AUTO, TARGET_TEMP_MAX_C, TARGET_TEMP_MIN_C, device_info
 from .coordinator import ClimateAdaptCoordinator
@@ -150,6 +153,7 @@ async def async_setup_entry(
                 for spec in (*NIGHT_COAST_NUMBERS, *DUSK_COAST_NUMBERS, *COAST_FAN_NUMBERS)
             ),
             ClimateAdaptHeatDeadZone(coordinator, entry),
+            ClimateAdaptHeatStartBelow(coordinator, entry),
             ClimateAdaptSetpointBoostMax(coordinator, entry),
             ClimateAdaptInputRecoveryHold(coordinator, entry),
             ClimateAdaptComfortOffset(coordinator, entry),
@@ -279,6 +283,38 @@ class ClimateAdaptHeatDeadZone(CoordinatorEntity[ClimateAdaptCoordinator], Numbe
     async def async_set_native_value(self, value: float) -> None:
         """Store the value, clamped into range; nothing is sent."""
         await self.coordinator.async_set_heat_dead_zone(value)
+
+
+class ClimateAdaptHeatStartBelow(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
+    """How far under the comfort temperature heat starts, before the heat dead-zone."""
+
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = HEAT_START_BELOW_MIN_C
+    _attr_native_max_value = HEAT_START_BELOW_MAX_C
+    _attr_native_step = HEAT_START_BELOW_STEP_C
+    _attr_native_unit_of_measurement = UnitOfTemperature.KELVIN
+    _attr_icon = "mdi:thermometer-chevron-up"
+    _attr_translation_key = "heat_start_below"
+
+    def __init__(
+        self,
+        coordinator: ClimateAdaptCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_heat_start_below"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def native_value(self) -> float:
+        """Return the current value."""
+        return float(self.coordinator.heat_start_below)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Store the value, clamped into range; nothing is sent."""
+        await self.coordinator.async_set_heat_start_below(value)
 
 
 class ClimateAdaptInputRecoveryHold(

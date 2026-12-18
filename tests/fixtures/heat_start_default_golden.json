@@ -1,0 +1,25 @@
+{
+  "decisions": 155520,
+  "groups": {
+    "dusk_cold/cool": "8b37afb7ae220e9f80ec2ee952a8de9e0125c9798260afc732838d2753eb0c7f",
+    "dusk_cold/fan": "1c95d772822406ce2ee6b906b2ea49af1e9b862cf2f3ac614c9bd460e276cccd",
+    "dusk_cold/heat": "70f49001da3cfcb656013ecfd639b3271446a41a0f508e47f9630db414a375b6",
+    "dusk_cold/off": "7769d72a7352f2cddcb8c3e193e773f3fc2e4fef8164888218cf35bc085d0f5c",
+    "dusk_cold/off_after_cool": "858e8afa2a847bb9bf086db922534cae40b5c8b34790ea62be7f3809a5fac609",
+    "night_cold/cool": "790b0ffdaa3e2e3bdcd375ea0e8dc3c3a3e9faac686244525494031acc00ebc7",
+    "night_cold/fan": "3adc664c61dec2996fe5b9d71fcac6b74f8346f4aae7f0184eeaf287a4a13bb3",
+    "night_cold/heat": "409521edfafb2ac06b27070bf317e1ada79d1879332eb23568d6d38b40dfa899",
+    "night_cold/off": "936d41b4a9c3c7210d234d110849c3f6ad69cb403ddeb0154e25aae1532c7972",
+    "night_cold/off_after_cool": "50e84dff0f7088e440ea100f100dde5f3cb82f9ab68fba121961956cde5cb44b",
+    "night_warm/cool": "480f5a348edef6dc98034bf54d615f7d834d9f35423c5efb335987ec84a9efc4",
+    "night_warm/fan": "433a594c83192c5fd31bf39cf2c2de9cd3d6739b9e24f1d69cc17bd315791fa9",
+    "night_warm/heat": "4c5612f4ae6d3fce171c3152c0c57d53057d07b5ceba7c2ceee2c9ec14a05044",
+    "night_warm/off": "a0138d107652bb7a51601f3b41ef6298e873e3c0e460a10878e5e635d0c162bd",
+    "night_warm/off_after_cool": "412ae85ab06be797ee5c7550d338da0cd387edda956d02471c62af2ecd9030bd",
+    "no_coast/cool": "14a089f0d28106d1a60aaaa977af48279a76a4bcc4467f447488d4c8513aee79",
+    "no_coast/fan": "9a39f8d4decaccc5b912167061d321e7cb64a2447674d203476e1c13c47511ec",
+    "no_coast/heat": "0290300a28cd61c1eea03856fefd0fbf1c9de6780c288b4a97d02242d85d7e68",
+    "no_coast/off": "ca42eaf2bf162fba55c93b166190dd4a099265bd10b37edb75b7f92e7f32e719",
+    "no_coast/off_after_cool": "ed62e07d69500332470f65aac5fd14717045f1574f02629d804c57184c5f41fd"
+  }
+}

@@ -50,6 +50,8 @@ COAST = CoastInputs(
     margin=0.0,
 )
 COASTING_TEXT = "Coasting: night, forecast min 9.0 C < band 21.0, room {room} C < 25.0"
+#: A room that coasts with the unit off is told where heat would start (the band's low edge).
+HEAT_NOTE = "; heating starts under 21.0 C"
 NO_FAN = (
     ". Coast fan step skipped, this unit offers no fan_only mode, "
     "there is no fan to run: off until the coast ends"
@@ -97,7 +99,7 @@ class TestCoasting:
         coasting = _go(24.0)
         assert coasting.action == ACTION_OFF
         assert coasting.send is False
-        assert coasting.reason == COASTING_TEXT.format(room="24.0")
+        assert coasting.reason == COASTING_TEXT.format(room="24.0") + HEAT_NOTE
         assert coasting.coast is not None
         assert coasting.coast.active is True
 
@@ -123,13 +125,14 @@ class TestCoasting:
         decision = _go(24.0, coast=replace(COAST, margin=1.0))
         assert decision.reason == (
             "Coasting: night, forecast min 9.0 C < band 21.0 - 1.0, room 24.0 C < 25.0"
+            + HEAT_NOTE
         )
 
     def test_a_cooling_unit_is_stopped(self) -> None:
         decision = _go(24.0, ACTION_COOL)
         assert decision.action == ACTION_OFF
         assert decision.send is True
-        assert decision.reason == COASTING_TEXT.format(room="24.0") + NO_FAN
+        assert decision.reason == COASTING_TEXT.format(room="24.0") + NO_FAN + HEAT_NOTE
 
     def test_a_cooling_unit_is_stopped_with_no_dwell_or_confirming_ticks_in_the_way(
         self,
@@ -147,7 +150,7 @@ class TestCoasting:
         assert decision.action == ACTION_OFF
         assert decision.send is True
         assert decision.reason == (
-            f"{COASTING_TEXT.format(room='24.0')}{NO_FAN}; "
+            f"{COASTING_TEXT.format(room='24.0')}{NO_FAN}{HEAT_NOTE}; "
             "Keep Climate On does not hold cooling while coasting: turning the unit off."
         )
 
@@ -319,7 +322,7 @@ class TestLadderNeighbours:
         assert today.action == ACTION_DRY
         decision = _go(23.4, humidity=HUMIDITY_HUMID)
         assert decision.action == ACTION_OFF
-        assert decision.reason == COASTING_TEXT.format(room="23.4")
+        assert decision.reason == COASTING_TEXT.format(room="23.4") + HEAT_NOTE
 
     def test_a_drying_unit_is_stopped(self) -> None:
         decision = _go(23.4, ACTION_DRY, humidity=HUMIDITY_HUMID)
@@ -406,7 +409,7 @@ class TestDusk:
         decision = _go(23.4, coast=DUSK)
         assert decision.action == ACTION_OFF
         assert decision.send is False
-        assert decision.reason == DUSK_TEXT.format(room="23.4")
+        assert decision.reason == DUSK_TEXT.format(room="23.4") + HEAT_NOTE
         assert decision.coast is not None
         assert (decision.coast.active, decision.coast.dusk) == (True, True)
         assert decision.coast.night is False
@@ -417,7 +420,7 @@ class TestDusk:
     def test_the_reason_without_a_note_still_says_dusk(self) -> None:
         decision = _go(24.0, coast=replace(DUSK, dusk_note=None))
         assert decision.reason == (
-            "Coasting: dusk, forecast min 9.0 C < band 21.0, room 24.0 C < 25.0"
+            "Coasting: dusk, forecast min 9.0 C < band 21.0, room 24.0 C < 25.0" + HEAT_NOTE
         )
 
     def test_dusk_needs_a_forecast_colder_than_the_band(self) -> None:
@@ -425,7 +428,7 @@ class TestDusk:
         assert _go(24.0, coast=replace(DUSK, forecast_min=None)).action == ACTION_COOL
 
     def test_the_night_text_is_unchanged(self) -> None:
-        assert _go(24.0).reason == COASTING_TEXT.format(room="24.0")
+        assert _go(24.0).reason == COASTING_TEXT.format(room="24.0") + HEAT_NOTE
 
     @pytest.mark.parametrize("temp", [25.0, 25.1])
     def test_the_ceiling_hands_over_to_the_normal_ladder_at_dusk(
@@ -489,6 +492,7 @@ class TestForecastFallback:
         assert decision.action == ACTION_OFF
         assert decision.reason == (
             "Coasting: night, outside 17.8 C (no forecast) < band 21.0, room 24.0 C < 25.0"
+            + HEAT_NOTE
         )
         assert decision.coast is not None
         assert decision.coast.forecast_source == SOURCE_OUTSIDE
@@ -497,7 +501,7 @@ class TestForecastFallback:
         decision = _go(23.4, coast=replace(OUTSIDE, night=False, dusk=True, dusk_note=DUSK_NOTE))
         assert decision.reason == (
             f"Coasting: dusk ({DUSK_NOTE}), outside 17.8 C (no forecast) < band 21.0, "
-            "room 23.4 C < 25.0"
+            "room 23.4 C < 25.0" + HEAT_NOTE
         )
 
     def test_an_outside_reading_not_under_the_band_cools(self) -> None:
@@ -559,7 +563,7 @@ class TestKeepClimateOnAndCoasting:
     def test_without_keep_climate_on_the_stop_is_the_old_one(self) -> None:
         decision = _go(24.0, ACTION_COOL, keep_on=False)
         assert decision.send is True
-        assert decision.reason == COASTING_TEXT.format(room="24.0") + NO_FAN
+        assert decision.reason == COASTING_TEXT.format(room="24.0") + NO_FAN + HEAT_NOTE
 
     def test_heat_is_never_waived(self) -> None:
         for temp in (19.0, 20.9):

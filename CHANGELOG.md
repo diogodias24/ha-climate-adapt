@@ -5,6 +5,17 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.17.4 - 2026-12-17
+
+### Added
+
+- **Heat Start Below Comfort: choose per room how far under the comfort temperature heating starts.** A new number on each room's device page, 1.0 to 3.0 K in 0.5 steps. The default, 2.0, starts heat at the band's low edge as before, so nothing changes until you set it. At 1.0 with a comfort temperature of 21.0, heat starts under 19.6 instead of 18.6 with the default 0.4 K heat dead-zone, and under 20.0 instead of 19.0 in a night or dusk coast window, where the dead-zone does not apply; either way it still runs to 20.5. The heat dead-zone and the empty-room widening are measured from the new start point. The band, the heat setpoint, cooling, night coast and the setpoint boost do not move. Heat never starts closer than 0.5 K under the heat setpoint sent to the unit. Saved across restarts and reloads.
+
+### Changed
+
+- **A coasting room with the unit off now says where heating starts**, at the end of its reason, for example "...; heating starts under 19.0 C". Coast never holds heating back; the reason used to read as if it did.
+- With Heat Start Below Comfort under 2.0, the mild-weather early exit of a heat run is measured from the new start point, so a run is not stopped just after it starts.
+
 ## 2026.12.17.2 - 2026-12-17
 
 ### Fixed

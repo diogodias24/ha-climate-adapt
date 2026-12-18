@@ -285,7 +285,8 @@ class TestTheStepOnItsOwn:
         assert done.action == ACTION_OFF
         assert done.send is True
         assert done.reason.endswith(
-            "Coast fan step done: turning the unit off, staying off until the coast ends"
+            "Coast fan step done: turning the unit off, staying off until the coast ends; "
+            "heating starts under 21.0 C"
         )
         assert done.state.coast_fan_done is True
 

@@ -29,6 +29,14 @@ TRM_VALID_MIN_C = 10.0
 # --- Band -------------------------------------------------------------------
 
 BAND_BELOW_C = 2.0
+# Heat start below comfort: how far under Tc, in K, heat starts before the dead-zone
+# and the empty-room widening. Per room. The default is the band's low edge, so the
+# band itself (and the coast window judged on it) never moves; only heating does.
+# 1.0 K still leaves 0.5 K to the heat setpoint, Tc - 0.5.
+DEFAULT_HEAT_START_BELOW_C = BAND_BELOW_C
+HEAT_START_BELOW_MIN_C = 1.0
+HEAT_START_BELOW_MAX_C = 3.0
+HEAT_START_BELOW_STEP_C = 0.5
 BAND_ABOVE_C = 1.5
 # Cooling starts this far over Tc, well under the band top.
 # The band top stays the display, learning and `band` attribute edge.
@@ -121,6 +129,13 @@ class Band:
     heat_start: float
     cool_start: float
     heat_dead_zone: float = 0.0
+    # Where heat starts before the dead-zone and the widening; None is the low edge.
+    heat_edge: float | None = None
+
+    @property
+    def start_edge(self) -> float:
+        """Heat starts under this, less the dead-zone or the empty-room widening."""
+        return self.low if self.heat_edge is None else self.heat_edge
 
 
 @dataclass(frozen=True)
@@ -154,21 +169,26 @@ def apply_comfort_offset(tc: float, requested: float, *, coasting: bool) -> Comf
 
 
 def comfort_band(
-    tc: float, motion_idle: bool = False, heat_dead_zone: float = 0.0
+    tc: float,
+    motion_idle: bool = False,
+    heat_dead_zone: float = 0.0,
+    heat_start_below: float = DEFAULT_HEAT_START_BELOW_C,
 ) -> Band:
     """Return the asymmetric band; `motion_idle` widens only the start edges.
 
-    Heat starts under ``low - max(widen, heat_dead_zone)``: the dead-zone and the
+    Heat starts under ``edge - max(widen, heat_dead_zone)``, where the edge is
+    ``tc - heat_start_below`` (the low edge at the default): the dead-zone and the
     idle widening are both "how far under the edge before a unit may start", so
     the larger one rules and they never add. The rounding is only on the
     dead-zone edge, so a room exactly X under compares as exactly X.
     """
     low = tc - BAND_BELOW_C
     high = tc + BAND_ABOVE_C
+    edge = tc - heat_start_below
     widen = MOTION_IDLE_WIDEN_C if motion_idle else 0.0
-    heat_start = low - widen
+    heat_start = edge - widen
     if heat_dead_zone > widen:
-        heat_start = round(low - heat_dead_zone, 6)
+        heat_start = round(edge - heat_dead_zone, 6)
     return Band(
         tc=tc,
         low=low,
@@ -176,6 +196,7 @@ def comfort_band(
         heat_start=heat_start,
         cool_start=tc + COOL_START_ABOVE_TC + widen,
         heat_dead_zone=heat_dead_zone,
+        heat_edge=edge,
     )
 
 
