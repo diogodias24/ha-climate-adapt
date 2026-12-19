@@ -22,6 +22,7 @@ from homeassistant.core import Context, HomeAssistant
 from custom_components.climate_adapt.const import OFFER_ON_HOLD_MINUTES
 
 from .test_offers import COLD, HOT, IN_BAND, PERSON, Rig, _hot_pending, _rig
+from .test_stale_input import _temp_state, _with_temp_state
 
 HOLD = timedelta(minutes=OFFER_ON_HOLD_MINUTES)
 STEP = timedelta(minutes=1)
@@ -40,6 +41,18 @@ async def _after(rig: Rig, freezer, delta: timedelta, temp: str) -> None:
     freezer.tick(delta)
     rig.room(temp)
     await rig.tick()
+
+
+async def _unreadable_tick(rig: Rig, hass: HomeAssistant, freezer, delta: timedelta) -> None:
+    """Tick on a sensor that is old enough for the assessment to be unusable.
+
+    An `unavailable` state would not do: the coordinator returns before it
+    reaches the offers, so the tick would never exercise the hold.
+    """
+    freezer.tick(delta)
+    state = _temp_state(IN_BAND, updated_min_ago=300, reported_min_ago=300)
+    with _with_temp_state(hass, state):
+        await rig.tick()
 
 
 def test_the_hold_is_ten_minutes() -> None:
@@ -161,18 +174,57 @@ class TestHoldWindow:
         assert rig.offers.pending is not None
 
     @pytest.mark.asyncio
-    async def test_an_unusable_tick_neither_starts_nor_resets_the_clock(
+    async def test_an_unreadable_tick_does_not_reset_the_clock(
         self, hass: HomeAssistant, mock_config_entry, freezer
     ) -> None:
         rig = await _cold_pending(hass, mock_config_entry)
         await _after(rig, freezer, timedelta(0), IN_BAND)
         gone_since = rig.offers.pending["gone_since"]
+        assert gone_since is not None
 
-        hass.states.async_set("sensor.office_temperature", "unavailable")
-        await _after(rig, freezer, timedelta(minutes=5), "unavailable")
+        await _unreadable_tick(rig, hass, freezer, timedelta(minutes=5))
 
         assert rig.offers.pending is not None
         assert rig.offers.pending["gone_since"] == gone_since
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_tick_does_not_start_the_clock(
+        self, hass: HomeAssistant, mock_config_entry, freezer
+    ) -> None:
+        rig = await _cold_pending(hass, mock_config_entry)
+
+        await _unreadable_tick(rig, hass, freezer, timedelta(minutes=5))
+
+        assert rig.offers.pending is not None
+        assert rig.offers.pending["gone_since"] is None
+
+    @pytest.mark.asyncio
+    async def test_unreadable_ticks_alone_never_drop_the_offer(
+        self, hass: HomeAssistant, mock_config_entry, freezer
+    ) -> None:
+        rig = await _cold_pending(hass, mock_config_entry)
+        await _after(rig, freezer, timedelta(0), IN_BAND)
+
+        for _ in range(4):
+            await _unreadable_tick(rig, hass, freezer, timedelta(minutes=5))
+
+        assert rig.offers.pending is not None
+        assert rig.cleared == []
+
+    @pytest.mark.asyncio
+    async def test_the_clock_keeps_running_through_an_outage(
+        self, hass: HomeAssistant, mock_config_entry, freezer
+    ) -> None:
+        rig = await _cold_pending(hass, mock_config_entry)
+        await _after(rig, freezer, timedelta(0), IN_BAND)
+        await _unreadable_tick(rig, hass, freezer, timedelta(minutes=5))
+        await _unreadable_tick(rig, hass, freezer, timedelta(minutes=6))
+        assert rig.offers.pending is not None
+
+        await _after(rig, freezer, STEP, IN_BAND)
+
+        assert rig.offers.pending is None
+        assert len(rig.cleared) == 1
 
 
 class TestNoHold:
@@ -313,3 +365,18 @@ class TestTurnOffOfferUnchanged:
         await rig.tick()
 
         assert rig.offers.pending is None
+
+    @pytest.mark.asyncio
+    async def test_a_turn_off_offer_stays_open_while_the_room_is_in_band(
+        self, hass: HomeAssistant, mock_config_entry, freezer
+    ) -> None:
+        rig = await _hot_pending(hass, mock_config_entry)
+        await rig.yes()
+
+        for _ in range(4):
+            await _after(rig, freezer, STEP, IN_BAND)
+
+        assert rig.offers.pending is not None
+        assert rig.offers.pending["kind"] == "off"
+        assert len(rig.offered) == 2
+        assert rig.cleared == []
