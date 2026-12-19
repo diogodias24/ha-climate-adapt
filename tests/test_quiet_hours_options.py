@@ -534,6 +534,10 @@ class TestClearAndTapsAreNeverGated:
         _at(freezer, "23:30")
         _warm(rig, IN_BAND)
         await rig.tick()
+        assert rig.offers.pending is not None
+
+        _at(freezer, "23:40")
+        await rig.tick()
 
         assert rig.offers.pending is None
         assert len(rig.cleared) == 1
@@ -553,6 +557,10 @@ class TestClearAndTapsAreNeverGated:
 
         hass.states.async_set(SUPPRESS, "on")
         rig.room(IN_BAND)
+        await rig.tick()
+        assert rig.offers.pending is not None
+
+        _at(freezer, "12:10")
         await rig.tick()
 
         assert rig.offers.pending is None

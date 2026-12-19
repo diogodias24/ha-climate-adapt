@@ -36,6 +36,7 @@ from custom_components.climate_adapt.const import (
     CONF_OFFER_QUIET_START,
     HVAC_MODE_HEAT_COOL,
     OFFER_ACTION_EVENT,
+    OFFER_ON_HOLD_MINUTES,
     OFFER_SNOOZE_HOURS,
 )
 from custom_components.climate_adapt.coordinator import ClimateAdaptCoordinator
@@ -361,11 +362,14 @@ class TestOfferSent:
 
     @pytest.mark.asyncio
     async def test_an_open_prompt_is_cleared_when_the_room_falls_into_the_hold(
-        self, hass: HomeAssistant, mock_config_entry
+        self, hass: HomeAssistant, mock_config_entry, freezer
     ) -> None:
         rig = await _hot_pending(hass, mock_config_entry)
 
         rig.room(HOLD)
+        await rig.tick()
+        assert rig.offers.pending is not None
+        _advance(rig, freezer, hours=OFFER_ON_HOLD_MINUTES / 60)
         await rig.tick()
 
         assert rig.coordinator.comfort["action"] == "cool"
@@ -539,11 +543,14 @@ class TestOfferSent:
 class TestOfferClearsItself:
     @pytest.mark.asyncio
     async def test_condition_resolving_clears_the_notification(
-        self, hass: HomeAssistant, mock_config_entry
+        self, hass: HomeAssistant, mock_config_entry, freezer
     ) -> None:
         rig = await _hot_pending(hass, mock_config_entry)
 
         rig.room(IN_BAND)
+        await rig.tick()
+        assert rig.offers.pending is not None
+        _advance(rig, freezer, hours=OFFER_ON_HOLD_MINUTES / 60)
         await rig.tick()
 
         assert rig.offers.pending is None

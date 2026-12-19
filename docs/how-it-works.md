@@ -326,7 +326,9 @@ If you said Yes, the integration remembers that this offer started the unit. Whe
 
 - **Yes** re-checks the room first. If the situation has changed, nothing is sent and the ledger says the offer no longer applies. Otherwise the decision is sent as an ordinary command.
 - **No** snoozes that kind of offer for 3 hours. After that it can come back only once the situation has cleared at least once, so a room that stays cold the whole time is not asked again and again.
-- An unanswered offer is cancelled when it stops being true, when you leave home, when someone else changes the unit, or when the room is switched on in the integration.
+- An unanswered offer to turn on is kept for 10 minutes after the room stops calling for it. The 10 minutes count from the first check at which the answer is gone and start again from nothing every time it comes back, so a room hovering at its start point keeps one offer on the phone instead of cancelling and re-sending it every few minutes. Once the answer has been gone 10 minutes in a row, the offer is cancelled. A check that cannot read the room neither starts nor resets the count, but the 10 minutes are wall-clock time and keep running, so after a sensor outage longer than 10 minutes the offer is cancelled at the first check that can read the room again.
+- Some changes cancel the offer at once, with no hold: you leave home, someone else changes the unit or turns it on, the room is switched on in the integration, or the room now calls for a different mode (a heat offer is replaced by a cool offer, not kept next to it).
+- An unanswered offer to turn off is cancelled as soon as it stops being true. The 10 minute hold applies to offers to turn on only.
 
 Offers are not stored. A restart drops the open offer, the snooze and the record of which unit an offer started.
 

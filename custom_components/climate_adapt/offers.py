@@ -29,6 +29,7 @@ from .const import (
     OFFER_ACTION_EVENT,
     OFFER_KIND_OFF,
     OFFER_KIND_ON,
+    OFFER_ON_HOLD_MINUTES,
     OFFER_SNOOZE_HOURS,
 )
 from .decision import ACTION_COOL, ACTION_FAN, ACTION_HEAT, ACTION_OFF
@@ -228,15 +229,31 @@ class OfferManager:
             return False
         return True
 
-    def _pending_obsolete(self, assessment: _Assessment) -> bool:
+    def _pending_obsolete(self, assessment: _Assessment, now: datetime) -> bool:
+        """True when the open offer no longer holds and must be taken back.
+
+        A turn-on offer outlives its reason for OFFER_ON_HOLD_MINUTES: a room
+        hovering at a threshold flips its answer every tick, and dropping the
+        offer on each flip made the next flip send a fresh one. The clock
+        starts on the first tick the reason is gone, restarts from nothing
+        when it is back, and lives in the pending offer, so it ends with it.
+        The unit leaving off and a different wanted mode end the offer at once.
+        """
         pending = self._pending
         if pending is None or not assessment.usable:
             return False
-        if pending["kind"] == OFFER_KIND_ON:
-            return assessment.ac_state != HVAC_MODE_OFF or (
-                assessment.wanted != pending["mode"]
-            )
-        return self._started != pending["mode"] or not assessment.settled_off
+        if pending["kind"] != OFFER_KIND_ON:
+            return self._started != pending["mode"] or not assessment.settled_off
+        if assessment.ac_state != HVAC_MODE_OFF:
+            return True
+        if assessment.wanted == pending["mode"]:
+            pending["gone_since"] = None
+            return False
+        if assessment.wanted is not None:
+            return True
+        gone_since: datetime = pending["gone_since"] or now
+        pending["gone_since"] = gone_since
+        return now - gone_since >= timedelta(minutes=OFFER_ON_HOLD_MINUTES)
 
     def _candidate(self, assessment: _Assessment) -> tuple[str, str] | None:
         if self._started is None:
@@ -268,7 +285,7 @@ class OfferManager:
         home = self._owner_home()
 
         if self._pending is not None:
-            if home and not self._pending_obsolete(assessment):
+            if home and not self._pending_obsolete(assessment, now):
                 return
             await self._drop_pending()
 
@@ -329,6 +346,7 @@ class OfferManager:
                 "mode": mode,
                 "yes": yes_action,
                 "no": no_action,
+                "gone_since": None,
             }
 
     async def _notify(self, payload: dict[str, Any]) -> bool:

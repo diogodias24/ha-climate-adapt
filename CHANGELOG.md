@@ -5,6 +5,12 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.19.1 - 2026-12-19
+
+### Fixed
+
+- **Phone offers: a room hovering at its heat start no longer sends a new offer every few minutes.** When the room's answer flipped between "heat" and "nothing" on consecutive checks, each flip cancelled the open offer to turn on and the next flip sent a new one, so one room could ask eight times in half an hour. An open offer to turn on is now kept until the room has stopped calling for it for 10 minutes in a row; if the answer returns before that, the count starts again. Leaving home, the unit being turned on by someone else, switching the room on in the integration, and a different mode being wanted still cancel the offer at once. Offers to turn off, the 3 hour snooze after No, quiet hours and the suppress entity are as they were.
+
 ## 2026.12.18.1 - 2026-12-18
 
 ### Fixed
