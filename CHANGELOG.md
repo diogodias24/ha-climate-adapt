@@ -5,6 +5,13 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.30.1 - 2026-12-30
+
+### Changed
+
+- **Dusk Coast is now the Evening Cooling Coast, and it only ever holds cooling back.** The afternoon and evening start of night coast no longer applies to a room that needs heat: when the unit is running heat, or the room is under its comfort temperature (the comfort temperature with the Comfort offset applied), the coast does not hold. There the Comfort offset applies, heat starts at the normal start under the normal heat dead-zone, the reason no longer says "Coasting", there is no coast fan step, and the coast's hysteresis memory is cleared. A room that has been on the heating side counts as on the cooling side again only once it is 0.3 K over its comfort temperature, so a room hovering at that line does not flip. On the cooling side, outside the evening window, with the switch off, and for night coast after sunset, every decision is as it was. The Comfort sensor's `night_coast` attribute gains `dusk_heating_side`, which is true while the coast would have held but the heating side kept it off.
+- Renamed in the interface only: the switch, the Sun Elevation number and the Outside Gap number now read Evening Cooling Coast, Evening Cooling Coast Sun Elevation and Evening Cooling Coast Outside Gap, and the reason text says "evening cooling coast". Entity ids of existing rooms, unique ids, the saved settings, attribute names and options are unchanged, so a room keeps its switch position and numbers across the update. A new install derives its entity ids from the new names.
+
 ## 2026.12.19.1 - 2026-12-19
 
 ### Fixed

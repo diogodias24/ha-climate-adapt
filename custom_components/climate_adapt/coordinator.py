@@ -210,6 +210,7 @@ from .night_coast import (
     clamp_setting,
     forecast_stand_in,
     is_night,
+    on_heating_side,
     parse_forecast,
     read_dusk,
 )
@@ -631,6 +632,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.coast_fan_minutes = DEFAULT_COAST_FAN_MINUTES
         self.coast_fan_speed = DEFAULT_COAST_FAN_SPEED
         self._dusk_active = False
+        self._dusk_heating_side = False
         self._dusk_reading: DuskReading | None = None
         # Heat starts only this many K under the band's low edge. Per
         # room, stored like the night coast settings; read at the next evaluation.
@@ -3955,22 +3957,24 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         )
 
     def _coast_inputs(
-        self, now: datetime, room: float, outside: float | None
+        self, now: datetime, room: float, outside: float | None, heating_side: bool = False
     ) -> CoastInputs | None:
         """Night coast as the ladder is told about it; None when it is switched off.
 
-        Read-only apart from the dusk hysteresis memory, which only this call moves.
+        Read-only apart from the dusk hysteresis memories, which only this call moves.
+        On the heating side dusk does not hold, so the memory of it is cleared too.
         No sun entity or an unreadable sun state leaves the rung unable to apply;
         with no usable forecast the outside temperature stands in for it when it is
         cooler than the room by the dusk gap.
         """
         if not self.night_coast_enabled:
             self._dusk_active = False
+            self._dusk_heating_side = False
             self._dusk_reading = None
             return None
         sun = self.hass.states.get(SUN_ENTITY)
         hours = int(self.night_coast_forecast_hours)
-        dusk = self._read_dusk(sun, room, outside)
+        dusk = self._read_dusk(sun, room, outside, heating_side)
         forecast_min, source = forecast_stand_in(
             self._forecast.minimum(now, hours)[0],
             outside,
@@ -3991,8 +3995,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             fan_speed=self.coast_fan_speed,
         )
 
-    def _read_dusk(self, sun: Any, room: float, outside: float | None) -> DuskReading:
-        """Whether dusk holds this tick, keeping the hysteresis memory."""
+    def _read_dusk(
+        self, sun: Any, room: float, outside: float | None, heating_side: bool
+    ) -> DuskReading:
+        """Whether dusk holds this tick, keeping the hysteresis memories."""
         attributes = sun.attributes if sun is not None else {}
         elevation = attributes.get("elevation")
         if (
@@ -4013,8 +4019,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             room=room,
             outside=outside,
             was_active=self._dusk_active,
+            heating_side=heating_side,
         )
         self._dusk_active = reading.holds
+        self._dusk_heating_side = reading.heating_side
         self._dusk_reading = reading
         return reading
 
@@ -4037,6 +4045,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "overridden": bool(reading and reading.overridden),
             "night": None if reading is None else reading.night,
             "dusk": bool(reading and reading.dusk),
+            "dusk_heating_side": bool(dusk and dusk.heating_side),
             "dusk_enabled": self.dusk_coast_enabled,
             "sun_elevation": _rounded(None if dusk is None else dusk.elevation, 1),
             "outside_gap": _rounded(None if dusk is None else dusk.gap, 1),
@@ -4213,11 +4222,26 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             )
             return None
 
-        # Coast is read first: a night or dusk window holds the comfort offset back.
-        coast = self._coast_inputs(now, room, outside)
-        mean, band, offset = self._offset_band(
-            now, coasting=coast is not None and (coast.night or coast.dusk)
+        # Coast is read first: a night or dusk window holds the comfort offset back. Dusk
+        # only holds on the cooling side, judged against Tc with the offset applied, which
+        # does not depend on dusk, so the offset and the dusk window cannot chase each other.
+        state = self._ladder_input_state(
+            now, climate_state.state, shadow=shadow, arrival=arrival
         )
+        with_offset = self._offset_band(now, coasting=False)
+        coast = self._coast_inputs(
+            now,
+            room,
+            outside,
+            on_heating_side(
+                unit_heating=state.running == ACTION_HEAT,
+                room=room,
+                tc=with_offset[2].tc,
+                was_heating_side=self._dusk_heating_side,
+            ),
+        )
+        coasting = coast is not None and (coast.night or coast.dusk)
+        mean, band, offset = self._offset_band(now, coasting=True) if coasting else with_offset
 
         outside_rh = self.usable_outside_humidity()
         outside_dew = (
@@ -4228,9 +4252,6 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         humidity, dew = next_humidity(self._humidity_state, self.humidity, room)
         modes = climate_state.attributes.get("hvac_modes")
         known_modes = isinstance(modes, (list, tuple))
-        state = self._ladder_input_state(
-            now, climate_state.state, shadow=shadow, arrival=arrival
-        )
         heat_load = self._read_heat_load()
         # The band the ladder judges heat on, so the comfort view and the offers agree.
         band = heat_band(band, coast, self.get_target_step())

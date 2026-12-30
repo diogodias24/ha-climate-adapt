@@ -8,7 +8,7 @@ The decision logic lives in a few small modules with no Home Assistant imports, 
 | --- | --- |
 | `comfort.py` | The comfort temperature, the comfort band, humidity status, the outdoor running mean |
 | `decision.py` | The decision ladder and the direction guard |
-| `night_coast.py` | Night coast, dusk, the forecast cache |
+| `night_coast.py` | Night coast, the evening cooling coast, the forecast cache |
 | `fresh_air.py` | Fresh-air pause and morning cooling helpers |
 | `occupancy.py` | The optional motion sensor |
 | `offers.py` | Phone offers |
@@ -55,7 +55,7 @@ Hybrid is the "I know what I want" switch. It replaces only the comfort temperat
 
 ## The comfort band
 
-The Comfort offset number (default 0) shifts the comfort temperature by a signed amount before the band is built, so every edge below moves with it. It stops at 21.0-25.5 C, is not applied while night or dusk coast holds, and is saved with the room, so a restart or a reload keeps it. It lets an automation ask for a temporary warmer or cooler target (pre-heat, tariff, surplus energy...); ClimateAdapt still makes every decision, so a room already at the shifted target simply does not start.
+The Comfort offset number (default 0) shifts the comfort temperature by a signed amount before the band is built, so every edge below moves with it. It stops at 21.0-25.5 C, is not applied while night coast or the evening cooling coast holds (the latter never holds on the heating side), and is saved with the room, so a restart or a reload keeps it. It lets an automation ask for a temporary warmer or cooler target (pre-heat, tariff, surplus energy...); ClimateAdapt still makes every decision, so a room already at the shifted target simply does not start.
 
 The band is asymmetric: from 2.0 below the comfort temperature to 1.5 above it. It is tighter on the warm side because rooms overshoot upward more readily than downward on typical units.
 
@@ -65,7 +65,7 @@ The band is not where a unit starts; it is where the room is considered comforta
 
 | Edge | Where | Why |
 | --- | --- | --- |
-| Heat starts | Below the heat start edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off). The heat start edge is the comfort temperature minus the Heat Start Below Comfort number (default 2.0, which is the band's low edge; 1.0 to 3.0 in 0.5 steps) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night or dusk, forecast colder than the band) the dip does not recover, so there neither the dead-zone nor the empty-room widening applies and heat starts under the heat start edge exactly |
+| Heat starts | Below the heat start edge by more than the heat dead-zone (default 0.4, adjustable 0 to 1.0 with the Heat Dead-Zone number; 0 turns it off). The heat start edge is the comfort temperature minus the Heat Start Below Comfort number (default 2.0, which is the band's low edge; 1.0 to 3.0 in 0.5 steps) | A room that dips a few tenths under the edge usually recovers by itself; this avoids starting a unit for it. During a night coast window (night, or the evening cooling coast, which never holds on the heating side; forecast colder than the band) the dip does not recover, so there neither the dead-zone nor the empty-room widening applies and heat starts under the heat start edge exactly |
 | Cooling starts | Above the comfort temperature by 0.8 | Well under the band top, so there is room to try the fan first |
 | Band top (ceiling for the fan) | Comfort temperature plus 1.5 | Where the fan is no longer enough |
 
@@ -145,7 +145,7 @@ A room sensor that reports in coarse steps can look flat for 30 minutes while th
 
 What does not change: the comfort temperature, the band, the heat and cool setpoints, and the target the Comfort sensor and the effective-target entities show. The boost is only the number in the command (the command ledger shows it). It is read from the room temperature alone, so nothing outside the room (no outside temperature, no humidity) decides it. The Comfort sensor reports it signed: `setpoint_boost` is positive on a heat run, negative on a cool run, and the reason reads "unit set 22.0 C (+1.0 boost ...)" or "unit set 22.5 C (-1.0 boost ...)".
 
-Coast: the boost acts on a run that is already going and never starts one, so the night and dusk coast rules decide whether a run starts exactly as before, and a heat or cool run inside a coast window is boosted like any other.
+Coast: the boost acts on a run that is already going and never starts one, so the night coast and evening cooling coast rules decide whether a run starts exactly as before, and a heat or cool run inside a coast window is boosted like any other.
 
 When it is not used: for fan and dry (they send no temperature that changes the unit's output); for a direction that Keep Climate On holds while the unit is left in fan or dry; while the room is switched off in ClimateAdapt (except for a cooling run that Morning Cooling started, which is boosted like any other); while the climate entity is missing, `unavailable` or `unknown` (the boost ends, see below); and while a reading is older than the heat stale limit, unconfirmed after an outage or frozen (such a tick leaves the boost where it is, and a limit that was lowered still applies). A forced command (Send Now) and an arrival send the current level again and do not step it.
 
@@ -254,7 +254,7 @@ On a night that will get cold, cooling a room is wasted energy: the night will d
 
 It applies, below heat in the ladder, when all of these hold:
 
-- Night is on (default) and it is night (`sun.sun` below the horizon) or dusk (below).
+- Night is on (default) and it is night (`sun.sun` below the horizon) or it is the evening cooling coast (below).
 - The minimum of the next 8 hours of hourly forecast (adjustable 2 to 12) is below the band's low edge, less a margin (default 0, adjustable 0 to 5).
 - The room is under the ceiling (default 25.0, adjustable 22 to 30).
 - The room is at or above the band's low edge.
@@ -266,7 +266,9 @@ While it applies, a unit that is cooling or drying is not simply cut. It gets th
 
 If the room reaches the ceiling (at or above) while it would coast, the normal ladder takes over and cools until it normally exits cooling. That state is latched, so a room hovering at the ceiling cannot short-cycle the compressor.
 
-Dusk is the start of the coast before the sun is actually down. It holds when the sun is above the horizon and setting, the sun elevation is under 10 degrees, and the room's own outside is at least 2.0 cooler than the room (both settings are numbers per room). A missing elevation or outside reading means no dusk. Once dusk holds, it stays while looser tests pass (3 degrees more elevation, 1.0 less gap), so a room hovering at a limit does not flip the unit. Dusk reads nothing but the sun and the temperatures: a cloudy midday with a high sun is never dusk.
+The evening cooling coast is the start of the coast before the sun is actually down. It holds when the sun is above the horizon and setting, the sun elevation is under 10 degrees, and the room's own outside is at least 2.0 cooler than the room (both settings are numbers per room). A missing elevation or outside reading means it does not hold. Once it holds, it stays while looser tests pass (3 degrees more elevation, 1.0 less gap), so a room hovering at a limit does not flip the unit. It reads nothing but the sun, the temperatures and the unit's own run: a cloudy midday with a high sun is never the evening.
+
+It holds cooling back only. On the heating side it does not hold at all: the unit is running heat, or the room is under its comfort temperature (the comfort temperature with the Comfort offset applied; the offset is read as if the coast were off, so the test does not depend on its own answer). There the Comfort offset applies, heat starts at the same edge as in the daytime with the normal dead-zone, no Coasting text is shown, there is no coast fan step, and the evening's hysteresis memory is cleared, so the coast has to be entered afresh once the room is warm again. A room that has been on the heating side is back on the cooling side only once it is 0.3 K over the comfort temperature, so a room hovering at that line stays on the heating side instead of flipping every tick; the Comfort sensor's `night_coast.dusk_heating_side` shows that the coast would have held. Night coast after sunset is not changed by this.
 
 The night coast latch, the fan step flag and the forecast cache are in memory only. A restart clears them.
 

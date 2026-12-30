@@ -9,7 +9,8 @@ start point at its default, must give the same hashes.
 
 The only text the default is allowed to add is where heating starts, at the end of a
 coasting reason with the unit off. It is cut out before hashing, and checked on its own
-in ``test_heat_start_point.py``.
+in ``test_heat_start_point.py``. The dusk wording of a coasting reason was renamed to
+"evening cooling coast"; it is read back as "dusk" so the hashes stay the ones taken before.
 
 To rebuild the file (only for a change that is meant to move a default decision), run
 ``_golden()`` against the old ladder and write the result.
@@ -101,7 +102,7 @@ def _fingerprint(decision: Decision) -> str:
             decision.action,
             decision.setpoint,
             decision.fan_mode,
-            NOTE.sub("", decision.reason),
+            NOTE.sub("", decision.reason).replace("evening cooling coast", "dusk"),
             decision.advice,
             decision.refusal,
             decision.send,

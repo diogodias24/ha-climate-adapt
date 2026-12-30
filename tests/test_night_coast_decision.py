@@ -399,7 +399,8 @@ class TestLatch:
 DUSK_NOTE = "sun 7.0 deg, outside 3.0 K cooler"
 DUSK = replace(COAST, night=False, dusk=True, dusk_note=DUSK_NOTE)
 DUSK_TEXT = (
-    f"Coasting: dusk ({DUSK_NOTE}), forecast min 9.0 C < band 21.0, room {{room}} C < 25.0"
+    f"Coasting: evening cooling coast ({DUSK_NOTE}), "
+    "forecast min 9.0 C < band 21.0, room {room} C < 25.0"
 )
 OUTSIDE = replace(COAST, forecast_min=17.8, forecast_source=SOURCE_OUTSIDE)
 
@@ -417,10 +418,11 @@ class TestDusk:
     def test_the_same_room_by_day_without_dusk_is_cooled(self) -> None:
         assert _go(24.0, coast=replace(DUSK, dusk=False)).action == ACTION_COOL
 
-    def test_the_reason_without_a_note_still_says_dusk(self) -> None:
+    def test_the_reason_without_a_note_still_names_the_coast(self) -> None:
         decision = _go(24.0, coast=replace(DUSK, dusk_note=None))
         assert decision.reason == (
-            "Coasting: dusk, forecast min 9.0 C < band 21.0, room 24.0 C < 25.0" + HEAT_NOTE
+            "Coasting: evening cooling coast, forecast min 9.0 C < band 21.0, "
+            "room 24.0 C < 25.0" + HEAT_NOTE
         )
 
     def test_dusk_needs_a_forecast_colder_than_the_band(self) -> None:
@@ -500,7 +502,8 @@ class TestForecastFallback:
     def test_at_dusk_the_reason_names_both(self) -> None:
         decision = _go(23.4, coast=replace(OUTSIDE, night=False, dusk=True, dusk_note=DUSK_NOTE))
         assert decision.reason == (
-            f"Coasting: dusk ({DUSK_NOTE}), outside 17.8 C (no forecast) < band 21.0, "
+            f"Coasting: evening cooling coast ({DUSK_NOTE}), "
+            "outside 17.8 C (no forecast) < band 21.0, "
             "room 23.4 C < 25.0" + HEAT_NOTE
         )
 

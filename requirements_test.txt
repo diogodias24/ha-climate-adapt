@@ -1,3 +1,5 @@
 pytest
 pytest-asyncio
 pytest-homeassistant-custom-component
+# Python 3.14 only: habluetooth 10 dropped recover_adapter, which the HA test plugin patches; lift once the plugin supports it. On 3.13 the pin forces habluetooth 9 and breaks resolution.
+habluetooth<10; python_version >= "3.14"
