@@ -30,6 +30,7 @@ from .comfort import (
     COMFORT_OFFSET_STEP_C,
     DEFAULT_HEAT_DEAD_ZONE_C,
     DEFAULT_HEAT_START_BELOW_C,
+    DEFAULT_KEEP_ON_HEAT_MARGIN_C,
     HEAT_DEAD_ZONE_MAX_C,
     HEAT_DEAD_ZONE_MIN_C,
     HEAT_START_BELOW_MAX_C,
@@ -39,6 +40,9 @@ from .comfort import (
     HUMIDITY_HUMID,
     HUMIDITY_NORMAL,
     HUMIDITY_UNKNOWN,
+    KEEP_ON_HEAT_MARGIN_MAX_C,
+    KEEP_ON_HEAT_MARGIN_MIN_C,
+    KEEP_ON_HEAT_MARGIN_STEP_C,
     Band,
     ComfortOffset,
     HumidityState,
@@ -145,6 +149,7 @@ from .decision import (
     DecisionState,
     decide,
     dwell_remaining,
+    effective_keep_on_margin,
     heat_band,
     opposes_room,
 )
@@ -468,6 +473,11 @@ def _snap_comfort_offset(value: float) -> float:
     return round(value / COMFORT_OFFSET_STEP_C) * COMFORT_OFFSET_STEP_C + 0.0
 
 
+def _snap_keep_on_heat_margin(value: float) -> float:
+    """A Keep On heat margin on its step grid."""
+    return round(round(value / KEEP_ON_HEAT_MARGIN_STEP_C) * KEEP_ON_HEAT_MARGIN_STEP_C, 1)
+
+
 def _snap_heat_start_below(value: float) -> float:
     """A heat start point on its step grid."""
     return round(value / HEAT_START_BELOW_STEP_C) * HEAT_START_BELOW_STEP_C
@@ -639,6 +649,8 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         self.heat_dead_zone = DEFAULT_HEAT_DEAD_ZONE_C
         # How far under Tc heat starts (before the dead-zone). Stored the same way.
         self.heat_start_below = DEFAULT_HEAT_START_BELOW_C
+        # How far over Tc Keep Climate On holds a heating unit before turning it off.
+        self.keep_on_heat_margin = DEFAULT_KEEP_ON_HEAT_MARGIN_C
         # Setpoint boost: the switch and the limit are stored per room; the level
         # itself is run state and is deliberately not (a restart is a new run).
         self.setpoint_boost_enabled = True
@@ -993,6 +1005,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             self._load_coast_fan(stored)
             self._load_heat_dead_zone(stored)
             self._load_heat_start_below(stored)
+            self._load_keep_on_heat_margin(stored)
             self._load_comfort_offset(stored)
             self._load_setpoint_boost(stored)
             self._load_recovery(stored)
@@ -1168,6 +1181,18 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             )
         )
 
+    def _load_keep_on_heat_margin(self, stored: dict[str, Any]) -> None:
+        """Restore the Keep On heat margin: missing or unreadable is 0.0, a stray value is
+        clamped onto the grid."""
+        self.keep_on_heat_margin = _snap_keep_on_heat_margin(
+            clamp_setting(
+                stored.get("keep_on_heat_margin"),
+                KEEP_ON_HEAT_MARGIN_MIN_C,
+                KEEP_ON_HEAT_MARGIN_MAX_C,
+                DEFAULT_KEEP_ON_HEAT_MARGIN_C,
+            )
+        )
+
     def _load_comfort_offset(self, stored: dict[str, Any]) -> None:
         """Restore the comfort offset: missing or unreadable is 0, a stray value is clamped."""
         self.comfort_offset = _snap_comfort_offset(
@@ -1288,6 +1313,16 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         """
         self.heat_start_below = _snap_heat_start_below(
             min(HEAT_START_BELOW_MAX_C, max(HEAT_START_BELOW_MIN_C, float(value)))
+        )
+        await self.async_save()
+        self.data = self.build_state()
+        self.async_update_listeners()
+
+    async def async_set_keep_on_heat_margin(self, value: float) -> None:
+        """Change how far over comfort Keep Climate On holds heat. Saves and republishes;
+        sends nothing. Read at the next scheduled evaluation."""
+        self.keep_on_heat_margin = _snap_keep_on_heat_margin(
+            min(KEEP_ON_HEAT_MARGIN_MAX_C, max(KEEP_ON_HEAT_MARGIN_MIN_C, float(value)))
         )
         await self.async_save()
         self.data = self.build_state()
@@ -1493,6 +1528,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
                 "heat_start_below": self.heat_start_below,
+                "keep_on_heat_margin": self.keep_on_heat_margin,
                 "comfort_offset": self.comfort_offset,
                 "setpoint_boost_enabled": self.setpoint_boost_enabled,
                 "setpoint_boost_max": self.setpoint_boost_max,
@@ -3918,10 +3954,11 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
         if allowed is None or decision.action in allowed:
             return decision
         # Keep Climate On never holds a direction against the room.
+        margin = effective_keep_on_margin(inp.band, inp.keep_on_heat_margin, inp.keep_on)
         opposed = (
             inp.commands_unit
             and inp.keep_on
-            and opposes_room(state.running, inp.room_temp, inp.band.tc)
+            and opposes_room(state.running, inp.room_temp, inp.band.tc, margin)
         )
         verdict = "the unit stays off."
         if opposed:
@@ -4166,6 +4203,9 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 room=room,
                 tc=band.tc,
                 keep_on=self.keep_climate_on,
+                heat_margin=effective_keep_on_margin(
+                    band, self.keep_on_heat_margin, self.keep_climate_on
+                ),
             )
         )
         run, actuation = self._effect_run, committed
@@ -4278,6 +4318,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             heat_load=heat_load.active,
             heat_load_note=heat_load.note,
             coast=coast,
+            keep_on_heat_margin=self.keep_on_heat_margin,
         )
         decision = self._apply_selector(decide(inp, state), state, inp)
         boost, unit_setpoint, decision = self._plan_setpoint_boost(
@@ -4502,6 +4543,10 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
             "heat_starts_below": round(band.heat_start, 2),
             "heat_dead_zone": self.heat_dead_zone,
             "heat_start_below": self.heat_start_below,
+            "keep_on_heat_margin": self.keep_on_heat_margin,
+            "keep_on_heat_margin_effective": effective_keep_on_margin(
+                band, self.keep_on_heat_margin, self.keep_climate_on
+            ),
             "cool_starts_above": round(band.cool_start, 2),
             "comfort_offset": {
                 "base_comfort_temperature": round(offset.base_tc, 2),
@@ -5393,6 +5438,7 @@ class ClimateAdaptCoordinator(DataUpdateCoordinator):
                 "coast_fan_speed": self.coast_fan_speed,
                 "heat_dead_zone": self.heat_dead_zone,
                 "heat_start_below": self.heat_start_below,
+                "keep_on_heat_margin": self.keep_on_heat_margin,
                 "setpoint_boost_enabled": self.setpoint_boost_enabled,
                 "setpoint_boost_max": self.setpoint_boost_max,
                 "setpoint_boost": self._boost.level,

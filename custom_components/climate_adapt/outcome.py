@@ -166,12 +166,19 @@ class Actuation:
 
 
 def unit_matches(
-    expected: str | None, unit_mode: str | None, *, room: float, tc: float, keep_on: bool
+    expected: str | None,
+    unit_mode: str | None,
+    *,
+    room: float,
+    tc: float,
+    keep_on: bool,
+    heat_margin: float = 0.0,
 ) -> bool | None:
     """Whether the unit is in a mode the decision ``expected`` allows; None when unknowable.
 
     Keep Climate On with an ``off`` decision allows any mode that does not oppose
-    the room (the hold on an external off). A dry decision on a stopped unit sends
+    the room (the hold on an external off), heat counting as not opposing up to
+    ``heat_margin`` over ``tc``. A dry decision on a stopped unit sends
     nothing on purpose (the user's off is a decision), so off matches.
     """
     if expected is None or unit_mode in _UNREADABLE:
@@ -179,7 +186,7 @@ def unit_matches(
     if unit_mode == EXPECTED_UNIT_MODE[expected]:
         return True
     if expected == ACTION_OFF and keep_on:
-        return not opposes_room(UNIT_MODE_ACTION.get(str(unit_mode)), room, tc)
+        return not opposes_room(UNIT_MODE_ACTION.get(str(unit_mode)), room, tc, heat_margin)
     return expected == ACTION_DRY and unit_mode == HVAC_MODE_OFF
 
 

@@ -5,6 +5,12 @@ All notable changes to this integration are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project uses date-based versions (`YYYY.M.D.N`).
 
+## 2026.12.30.2 - 2026-12-30
+
+### Added
+
+- **Keep On Heat Margin: Keep Climate On can hold a heating unit a little over the comfort temperature.** A new number on each room's device page, 0.0 to 1.5 K in 0.1 steps. Until now a heating unit that Keep Climate On held was turned off as soon as the room was over the comfort temperature, so the room stopped just above it, cooled, and the unit restarted from cold. With a comfort temperature of 22.2 and a margin of 0.5, the unit is now held at 22.3 to 22.7 and turned off over 22.7. The default, 0.0, changes nothing: every decision is the same as before, so nothing moves until you set it. The margin never reaches the cooling start (it is capped 0.1 K under it, 0.7 K with the default band), does nothing while Keep Climate On is off, and is heat only: a cooling unit is still turned off once the room is under the comfort temperature. Heat start, the dead-zone, the heat setpoint, the setpoint boost, night coast, the evening cooling coast, the fresh-air pause, a manual override and the direction guard do not move. It holds only a unit that is already heating: a unit in fan or dry after heat is turned off over the comfort temperature, exactly as with a margin of 0.0. The Comfort sensor shows the number as `keep_on_heat_margin` and the value in use as `keep_on_heat_margin_effective`. Saved across restarts and reloads.
+
 ## 2026.12.30.1 - 2026-12-30
 
 ### Changed

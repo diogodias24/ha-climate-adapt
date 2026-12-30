@@ -65,6 +65,7 @@ NUMBERS = [
     Number("coast_fan_minutes", "coast_fan_minutes", 30, 20, 999, 60),
     Number("heat_dead_zone", "heat_dead_zone", 0.7, 0.4, 5.0, 1.0),
     Number("heat_start_below", "heat_start_below", 1.0, 2.0, 9.0, 3.0),
+    Number("keep_on_heat_margin", "keep_on_heat_margin", 0.7, 0.0, 9.0, 1.5),
     Number("setpoint_boost_max", "setpoint_boost_max", 1.5, 2.0, 9.0, 3.0),
     Number("input_recovery_hold", "recovery_hold_minutes", 90, 60, 999, 240),
     Number("comfort_offset", "comfort_offset", 0.5, 0.0, 9.0, 3.0),

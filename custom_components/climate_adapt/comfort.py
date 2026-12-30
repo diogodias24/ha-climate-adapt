@@ -37,6 +37,12 @@ DEFAULT_HEAT_START_BELOW_C = BAND_BELOW_C
 HEAT_START_BELOW_MIN_C = 1.0
 HEAT_START_BELOW_MAX_C = 3.0
 HEAT_START_BELOW_STEP_C = 0.5
+# Keep On heat margin: how far over Tc Keep Climate On holds a heating unit before it is
+# turned off, in K. Per room. 0.0 turns it off the moment the room is over Tc.
+DEFAULT_KEEP_ON_HEAT_MARGIN_C = 0.0
+KEEP_ON_HEAT_MARGIN_MIN_C = 0.0
+KEEP_ON_HEAT_MARGIN_MAX_C = 1.5
+KEEP_ON_HEAT_MARGIN_STEP_C = 0.1
 BAND_ABOVE_C = 1.5
 # Cooling starts this far over Tc, well under the band top.
 # The band top stays the display, learning and `band` attribute edge.

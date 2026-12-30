@@ -20,6 +20,9 @@ from .comfort import (
     HEAT_START_BELOW_MAX_C,
     HEAT_START_BELOW_MIN_C,
     HEAT_START_BELOW_STEP_C,
+    KEEP_ON_HEAT_MARGIN_MAX_C,
+    KEEP_ON_HEAT_MARGIN_MIN_C,
+    KEEP_ON_HEAT_MARGIN_STEP_C,
 )
 from .const import DOMAIN, MODE_AUTO, TARGET_TEMP_MAX_C, TARGET_TEMP_MIN_C, device_info
 from .coordinator import ClimateAdaptCoordinator
@@ -154,6 +157,7 @@ async def async_setup_entry(
             ),
             ClimateAdaptHeatDeadZone(coordinator, entry),
             ClimateAdaptHeatStartBelow(coordinator, entry),
+            ClimateAdaptKeepOnHeatMargin(coordinator, entry),
             ClimateAdaptSetpointBoostMax(coordinator, entry),
             ClimateAdaptInputRecoveryHold(coordinator, entry),
             ClimateAdaptComfortOffset(coordinator, entry),
@@ -315,6 +319,38 @@ class ClimateAdaptHeatStartBelow(CoordinatorEntity[ClimateAdaptCoordinator], Num
     async def async_set_native_value(self, value: float) -> None:
         """Store the value, clamped into range; nothing is sent."""
         await self.coordinator.async_set_heat_start_below(value)
+
+
+class ClimateAdaptKeepOnHeatMargin(CoordinatorEntity[ClimateAdaptCoordinator], NumberEntity):
+    """How far over the comfort temperature Keep Climate On holds a heating unit."""
+
+    _attr_has_entity_name = True
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = KEEP_ON_HEAT_MARGIN_MIN_C
+    _attr_native_max_value = KEEP_ON_HEAT_MARGIN_MAX_C
+    _attr_native_step = KEEP_ON_HEAT_MARGIN_STEP_C
+    _attr_native_unit_of_measurement = UnitOfTemperature.KELVIN
+    _attr_icon = "mdi:thermometer-plus"
+    _attr_translation_key = "keep_on_heat_margin"
+
+    def __init__(
+        self,
+        coordinator: ClimateAdaptCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_keep_on_heat_margin"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def native_value(self) -> float:
+        """Return the current value."""
+        return float(self.coordinator.keep_on_heat_margin)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Store the value, clamped into range; nothing is sent."""
+        await self.coordinator.async_set_keep_on_heat_margin(value)
 
 
 class ClimateAdaptInputRecoveryHold(
