@@ -229,7 +229,7 @@ class ClimateAdaptNightCoastSwitch(
 class ClimateAdaptDuskCoastSwitch(
     CoordinatorEntity[ClimateAdaptCoordinator], SwitchEntity
 ):
-    """Switch for the dusk start of night coast."""
+    """Switch for the evening cooling coast, the dusk start of night coast."""
 
     _attr_has_entity_name = True
     _attr_icon = "mdi:weather-sunset-down"
@@ -251,11 +251,11 @@ class ClimateAdaptDuskCoastSwitch(
         return bool(self.coordinator.dusk_coast_enabled)
 
     async def async_turn_on(self, **_kwargs: Any) -> None:
-        """Turn the dusk start on; read at the next evaluation, nothing is sent."""
+        """Turn the evening cooling coast on; read at the next evaluation, nothing is sent."""
         await self.coordinator.async_set_dusk_coast(enabled=True)
 
     async def async_turn_off(self, **_kwargs: Any) -> None:
-        """Turn the dusk start off; read at the next evaluation, nothing is sent."""
+        """Turn the evening cooling coast off; read at the next evaluation, nothing is sent."""
         await self.coordinator.async_set_dusk_coast(enabled=False)
 
 

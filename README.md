@@ -126,8 +126,9 @@ template:
   To keep sun load, build a Sun on window entity from the same signals (as above) and choose it
   under **Configure -> Sun on window**.
 - The **Dusk Coast** power-limit number is gone, and dusk no longer reads any power sensor: it
-  holds once the setting sun is under the **Dusk Coast Sun Elevation** and the outside is cooler
-  than the room by the **Dusk Coast Outside Gap**. The old number disappears from Home Assistant by
+  holds once the setting sun is under the **Evening Cooling Coast Sun Elevation** (then called
+  Dusk Coast Sun Elevation) and the outside is cooler than the room by the **Evening Cooling Coast
+  Outside Gap**. The old number disappears from Home Assistant by
   itself.
 
 ## When a sensor comes back after an outage

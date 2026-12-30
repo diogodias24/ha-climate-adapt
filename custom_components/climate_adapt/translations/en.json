@@ -43,7 +43,7 @@
           "sensor_stale_minutes": "How old this room's temperature reading may be before control pauses. Sensors that report on change go quiet while a room is stable - battery Zigbee devices can be silent for an hour. Use a short window only for sensors that report continuously (5-240)",
           "heat_stale_minutes": "How old this room's temperature reading may be before a heat command is held back until the next report. Cooling and the general limit above are not affected. A value at or above the general limit has no effect (5-240)",
           "outside_stale_minutes": "How old the outdoor reading may be before it is dropped from the comfort model. This is a dead-device window - hours, not minutes - and it judges a sensor that every room pointing at it shares (5-240)",
-          "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the dusk outside gap, otherwise night coast does not apply",
+          "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the evening cooling coast outside gap, otherwise night coast does not apply",
           "sun_on_window_entity": "Binary sensor or input boolean that is on while sun shines on this room's window, decided outside the integration (for example by an automation or a template). While it is on, the fan stage is skipped and the room cools at once. Off, unavailable or empty: no sun load"
         }
       }
@@ -100,7 +100,7 @@
           "fresh_air_scene": "Activating this scene starts the fresh-air pause: the unit is not restarted for the pause length set on the room's Fresh Air Pause number",
           "morning_window_start": "Morning cooling starts no earlier than this time",
           "morning_window_end": "Morning cooling starts no later than this time",
-          "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the dusk outside gap, otherwise night coast does not apply",
+          "weather_entity": "Weather entity whose hourly forecast night coast reads. Leave empty to run without a forecast: the outside temperature stands in when it is cooler than the room by the evening cooling coast outside gap, otherwise night coast does not apply",
           "sun_on_window_entity": "Binary sensor or input boolean that is on while sun shines on this room's window, decided outside the integration (for example by an automation or a template). While it is on, the fan stage is skipped and the room cools at once. Off, unavailable or empty: no sun load"
         }
       },
@@ -141,10 +141,10 @@
         "name": "Night Coast Margin"
       },
       "dusk_coast_sun_elevation": {
-        "name": "Dusk Coast Sun Elevation"
+        "name": "Evening Cooling Coast Sun Elevation"
       },
       "dusk_coast_outside_gap": {
-        "name": "Dusk Coast Outside Gap"
+        "name": "Evening Cooling Coast Outside Gap"
       },
       "coast_fan_minutes": {
         "name": "Coast Fan Minutes"
@@ -208,7 +208,7 @@
         "name": "Dry Mode"
       },
       "dusk_coast": {
-        "name": "Dusk Coast"
+        "name": "Evening Cooling Coast"
       },
       "coast_fan_step": {
         "name": "Coast Fan Step"

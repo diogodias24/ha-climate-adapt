@@ -44,7 +44,7 @@ NUMBERS = {
     "forecast_hours": (2, 12, 1, 8, "h"),
     "margin": (0.0, 5.0, 0.5, 0.0, "K"),
 }
-DUSK_SWITCH = f"switch.{PREFIX}_dusk_coast"
+DUSK_SWITCH = f"switch.{PREFIX}_evening_cooling_coast"
 DUSK_NUMBERS = {
     "sun_elevation": (0.0, 30.0, 1.0, 10.0, "°"),
     "outside_gap": (0.0, 10.0, 0.5, 2.0, "K"),
@@ -324,7 +324,7 @@ class TestDuskEntities:
     ) -> None:
         await _setup(hass, mock_config_entry)
         low, high, step, default, unit = DUSK_NUMBERS[key]
-        state = hass.states.get(f"number.{PREFIX}_dusk_coast_{key}")
+        state = hass.states.get(f"number.{PREFIX}_evening_cooling_coast_{key}")
         assert state is not None
         assert float(state.state) == default
         assert state.attributes["min"] == low
@@ -341,7 +341,7 @@ class TestDuskEntities:
         coordinator = hass.data[DOMAIN][mock_config_entry.entry_id]
         low, _high, step, _default, _unit = DUSK_NUMBERS[key]
         value = low + 3 * step
-        entity = f"number.{PREFIX}_dusk_coast_{key}"
+        entity = f"number.{PREFIX}_evening_cooling_coast_{key}"
         await hass.services.async_call(
             "number", "set_value", {"entity_id": entity, "value": value}, blocking=True
         )
@@ -373,7 +373,7 @@ class TestDuskEntities:
             await hass.services.async_call(
                 "number",
                 "set_value",
-                {"entity_id": f"number.{PREFIX}_dusk_coast_{key}", "value": value},
+                {"entity_id": f"number.{PREFIX}_evening_cooling_coast_{key}", "value": value},
                 blocking=True,
             )
         await hass.services.async_call(
@@ -381,8 +381,10 @@ class TestDuskEntities:
         )
         await hass.config_entries.async_reload(mock_config_entry.entry_id)
         await hass.async_block_till_done()
-        assert float(hass.states.get(f"number.{PREFIX}_dusk_coast_sun_elevation").state) == 14.0
-        assert float(hass.states.get(f"number.{PREFIX}_dusk_coast_outside_gap").state) == 3.5
+        elevation = hass.states.get(f"number.{PREFIX}_evening_cooling_coast_sun_elevation")
+        gap = hass.states.get(f"number.{PREFIX}_evening_cooling_coast_outside_gap")
+        assert float(elevation.state) == 14.0
+        assert float(gap.state) == 3.5
         assert hass.states.get(DUSK_SWITCH).state == "off"
 
     @pytest.mark.asyncio
@@ -410,6 +412,7 @@ class TestDuskEntities:
         for key in (
             "dusk",
             "dusk_enabled",
+            "dusk_heating_side",
             "sun_elevation",
             "outside_gap",
             "dusk_sun_elevation",
@@ -423,10 +426,10 @@ class TestDuskEntities:
     def test_the_names_are_in_the_translations(self) -> None:
         path = Path("custom_components/climate_adapt/translations/en.json")
         entity = json.loads(path.read_text())["entity"]
-        assert entity["switch"]["dusk_coast"]["name"] == "Dusk Coast"
+        assert entity["switch"]["dusk_coast"]["name"] == "Evening Cooling Coast"
         assert {k: entity["number"][f"dusk_coast_{k}"]["name"] for k in DUSK_NUMBERS} == {
-            "sun_elevation": "Dusk Coast Sun Elevation",
-            "outside_gap": "Dusk Coast Outside Gap",
+            "sun_elevation": "Evening Cooling Coast Sun Elevation",
+            "outside_gap": "Evening Cooling Coast Outside Gap",
         }
 
 

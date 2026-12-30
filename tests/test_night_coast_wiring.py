@@ -997,6 +997,7 @@ NIGHT_COAST_VIEW_KEYS = {
     "night",
     "dusk",
     "dusk_enabled",
+    "dusk_heating_side",
     "sun_elevation",
     "outside_gap",
     "dusk_sun_elevation",
@@ -1031,7 +1032,7 @@ class TestDuskThroughTheCoordinator:
             await _tick(hass, office)
         assert calls == []
         assert office.comfort["reason"].startswith(
-            "Coasting: dusk (sun 8.0 deg, outside 5.0 K cooler), "
+            "Coasting: evening cooling coast (sun 8.0 deg, outside 5.0 K cooler), "
             f"forecast min {FORECAST_MIN} C < band {BAND_LOW:.1f}, room 24.0 C < 25.0"
         )
         view = office.comfort["night_coast"]

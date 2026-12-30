@@ -449,7 +449,9 @@ class TestTheArrivalTickIsHeldToTheInterval:
         assert unit.calls == []
         assert office.last_command["kind"] == "skip_arrival_coast_hold"
         assert office.last_command["sent"] is False
-        assert office.last_command["reason"].startswith("held to the interval: Coasting: dusk")
+        assert office.last_command["reason"].startswith(
+            "held to the interval: Coasting: evening cooling coast"
+        )
 
     async def test_the_same_arrival_by_day_is_not_held(self, hass, office, unit) -> None:
         unit.put("off")

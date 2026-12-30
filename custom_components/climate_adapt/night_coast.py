@@ -66,6 +66,11 @@ DEFAULT_DUSK_GAP = 2.0
 DUSK_EXIT_ELEVATION_C = 3.0
 DUSK_EXIT_GAP_RELAX_K = 1.0
 
+# Hysteresis of the heating side: a room that dusk left because it is under the comfort
+# temperature is back on the cooling side only this far above it, so a room hovering at
+# the comfort temperature does not flip the evening coast every tick.
+DUSK_HEATING_SIDE_EXIT_K = 0.3
+
 SOURCE_FORECAST = "forecast"
 SOURCE_OUTSIDE = "outside_fallback"
 SOURCE_NONE = "none"
@@ -152,7 +157,11 @@ def coasting_reason(coast: CoastInputs, band_low: float, room: float) -> str:
     low = f"{band_low:.1f}" + (f" - {coast.margin:.1f}" if coast.margin > 0 else "")
     when = "night"
     if coast.dusk:
-        when = f"dusk ({coast.dusk_note})" if coast.dusk_note else "dusk"
+        when = (
+            f"evening cooling coast ({coast.dusk_note})"
+            if coast.dusk_note
+            else "evening cooling coast"
+        )
     cold = (
         f"outside {coast.forecast_min:.1f} C (no forecast)"
         if coast.forecast_source == SOURCE_OUTSIDE
@@ -215,6 +224,8 @@ class DuskReading:
     holds: bool
     elevation: float | None
     gap: float | None
+    # The sun and the gap say dusk, but the room is on the heating side: nothing coasts.
+    heating_side: bool = False
 
     @property
     def note(self) -> str | None:
@@ -236,12 +247,14 @@ def read_dusk(
     room: float,
     outside: float | None,
     was_active: bool,
+    heating_side: bool = False,
 ) -> DuskReading:
     """Whether dusk holds: a setting sun under the elevation, with the outside cooler than the room.
 
     Entering uses the settings as they are; once active, the elevation test is loosened by
     DUSK_EXIT_ELEVATION_C and the gap by DUSK_EXIT_GAP_RELAX_K. A reading that is missing
-    counts as false, and a missing ``rising`` is not dusk.
+    counts as false, and a missing ``rising`` is not dusk. On the heating side dusk never
+    holds, whatever the sun and the gap say: the evening coast only holds cooling back.
     """
     gap = None if outside is None else room - outside
     reading = DuskReading(False, elevation, gap)
@@ -253,7 +266,21 @@ def read_dusk(
     needed_gap = max(settings.gap - DUSK_EXIT_GAP_RELAX_K, 0.0) if was_active else settings.gap
     low_sun = elevation is not None and elevation < settings.elevation + extra_elevation
     holds = low_sun and gap >= needed_gap - 1e-9
-    return DuskReading(holds, elevation, gap)
+    return DuskReading(holds and not heating_side, elevation, gap, holds and heating_side)
+
+
+def on_heating_side(
+    *, unit_heating: bool, room: float, tc: float, was_heating_side: bool
+) -> bool:
+    """Whether the room needs heat rather than cooling at dusk.
+
+    That is a unit running heat, or a room under the comfort temperature ``tc`` (the one
+    with the comfort offset applied, whatever dusk does). Once there, the room stays on
+    the heating side until it is DUSK_HEATING_SIDE_EXIT_K above ``tc``.
+    """
+    if unit_heating:
+        return True
+    return room < tc + (DUSK_HEATING_SIDE_EXIT_K if was_heating_side else 0.0)
 
 
 def skipped_reason(gauge: str | None, room: float) -> str:
