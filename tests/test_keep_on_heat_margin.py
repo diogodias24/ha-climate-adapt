@@ -253,23 +253,43 @@ class TestWhatTheMarginDoesNotTouch:
 
 
 class TestLeavingDryOrFan:
-    """A unit leaving dry or the fan after heat goes back to heat inside the margin."""
+    """The margin holds only a heating unit: leaving dry or fan after heat is as without it."""
 
-    @pytest.mark.parametrize("running", [ACTION_DRY, ACTION_FAN])
-    def test_it_goes_back_to_heat_inside_the_margin_and_off_over_it(self, running: str) -> None:
-        state = DecisionState(
+    @staticmethod
+    def _after_heat(running: str) -> DecisionState:
+        return DecisionState(
             running=running,
             fan_since=NOW - timedelta(minutes=10) if running == ACTION_FAN else None,
             fan_start_temp=24.0 if running == ACTION_FAN else None,
             last_run=ACTION_HEAT,
             last_direction_change=LONG_AGO,
         )
-        inside = _go(22.4, 0.5, state)
-        assert inside.action == ACTION_HEAT
-        assert inside.setpoint == 21.5
-        assert _go(22.4, 0.0, state).action == ACTION_OFF
-        over, plain = _go(22.9, 0.5, state), _go(22.9, 0.0, state)
-        assert (over.action, over.send, over.setpoint) == (plain.action, plain.send, plain.setpoint)
+
+    @pytest.mark.parametrize("running", [ACTION_DRY, ACTION_FAN])
+    @pytest.mark.parametrize("room", [22.21, 22.3, 22.4, 22.5, 22.69, 22.7])
+    def test_inside_the_margin_it_is_turned_off(self, running: str, room: float) -> None:
+        decision = _go(room, 0.5, self._after_heat(running))
+        assert _turned_off(decision)
+        assert decision.setpoint is None
+
+    @pytest.mark.parametrize("running", [ACTION_DRY, ACTION_FAN])
+    @pytest.mark.parametrize("margin", [0.1, 0.5, 1.5])
+    def test_every_room_decides_as_it_does_without_a_margin(
+        self, running: str, margin: float
+    ) -> None:
+        state = self._after_heat(running)
+        for room, humidity in product(
+            [round(19.0 + 0.05 * i, 2) for i in range(100)], (HUMIDITY_NORMAL, HUMIDITY_HUMID)
+        ):
+            assert _go(room, margin, state, humidity=humidity) == _go(
+                room, 0.0, state, humidity=humidity
+            ), f"{running} at {room}"
+
+    @pytest.mark.parametrize("running", [ACTION_DRY, ACTION_FAN])
+    def test_the_reason_does_not_name_the_margin(self, running: str) -> None:
+        reason = _go(22.4, 0.5, self._after_heat(running)).reason
+        assert "margin" not in reason
+        assert "(22.2 C): turning the unit off." in reason
 
 
 class TestTheReason:
@@ -430,6 +450,28 @@ class TestTheRoomDecides:
         _pin_heat(coordinator, 22.8)
         await drive(hass, coordinator, "heat", HEAT_UNIT)
         assert _services(calls) == ["turn_off"]
+
+    @pytest.mark.parametrize(("room", "held"), [(22.85, True), (22.95, False), (23.1, False)])
+    async def test_a_pinned_selector_holds_only_up_to_the_capped_margin(
+        self, hass: HomeAssistant, coordinator: ClimateAdaptCoordinator, calls, room, held
+    ) -> None:
+        # Margin 1.5 is capped to 0.7 (cooling starts at 23.0): the hold ends at 22.9, not 23.7.
+        coordinator.keep_on_heat_margin = 1.5
+        _pin_heat(coordinator, room)
+        await drive(hass, coordinator, "heat", HEAT_UNIT)
+        assert coordinator.comfort["keep_on_heat_margin_effective"] == pytest.approx(0.7)
+        assert (calls == []) is held
+        assert (_services(calls) == ["turn_off"]) is not held
+
+    @pytest.mark.parametrize("unit_mode", ["fan_only", "dry"])
+    async def test_a_pinned_selector_does_not_hold_a_unit_in_fan_or_dry(
+        self, hass: HomeAssistant, coordinator: ClimateAdaptCoordinator, calls, unit_mode
+    ) -> None:
+        coordinator.keep_on_heat_margin = 0.5
+        _pin_heat(coordinator, 22.4)
+        await drive(hass, coordinator, unit_mode, {**FULL_UNIT, "temperature": 21.5})
+        assert coordinator.comfort["action"] == "off"
+        assert "heat" not in [c.data.get("hvac_mode") for c in calls]
 
     async def test_a_pinned_selector_without_a_margin_turns_it_off(
         self, hass: HomeAssistant, coordinator: ClimateAdaptCoordinator, calls

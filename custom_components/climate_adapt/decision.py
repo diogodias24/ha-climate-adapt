@@ -660,12 +660,15 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
     holds_direction = False
     turn_off_held: str | None = None
     margin = effective_keep_on_margin(inp.band, inp.keep_on_heat_margin, inp.keep_on)
+    held_margin = margin
     if action == ACTION_OFF and inp.commands_unit and inp.keep_on:
         if opposes_room(running, temp, tc, margin):
             turn_off_held = running
         elif leaving and refusal is None and state.last_run in DIRECTIONS:
-            if opposes_room(state.last_run, temp, tc, margin):
+            # The margin holds a unit that is heating, not one coming back from fan or dry.
+            if opposes_room(state.last_run, temp, tc):
                 turn_off_held = state.last_run
+                held_margin = 0.0
             else:
                 holds_direction = True
     if holds_direction and coasting and state.last_run == ACTION_COOL:
@@ -688,7 +691,7 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
             lead = f"{reason.rstrip('. ')}; "
         reason = lead + f"leaving {what} and holding {action} at {setpoint:.1f} C."
     elif turn_off_held is not None:
-        reason = _turn_off_reason(reason, turn_off_held, temp, tc, margin)
+        reason = _turn_off_reason(reason, turn_off_held, temp, tc, held_margin)
     elif coast_stop:
         reason = (
             f"{reason}; Keep Climate On does not hold cooling while coasting: "

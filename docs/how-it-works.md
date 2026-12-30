@@ -175,7 +175,7 @@ A heating unit that Keep Climate On holds is switched off the moment the room is
 - It acts only while Keep Climate On is on. With Keep Climate On off the ladder decides as before, and the margin is ignored.
 - It never reaches the cooling start. The margin used is capped at 0.1 K under the cooling start minus the comfort temperature: with the default band (cooling starts 0.8 K over comfort) at most 0.7 K, more where the empty-room widening has moved the cooling start. The Comfort sensor shows the number you set as `keep_on_heat_margin` and the one in use as `keep_on_heat_margin_effective`.
 - It moves only where Keep Climate On stops a heating unit. Heat start, the dead-zone, the heat setpoint and the setpoint boost, night coast and the evening cooling coast, the fresh-air pause, a manual override and the direction guard are as they were. A coast or a fresh-air pause still turns the unit off.
-- A unit that left heat for fan or dry and has the room inside the margin goes back to heat instead of off.
+- It holds only a unit that is already heating. A unit in fan or dry after heat, with the room between the comfort temperature and the comfort temperature plus the margin, is turned off, exactly as with a margin of 0.0.
 - A humid room at or over the comfort temperature still goes to dry first, as before.
 - Heat only. The cooling side is not symmetric: a cooling unit is still turned off once the room is under the comfort temperature.
 - Setting it sends nothing; the next tick decides. Saved across restarts and reloads; a saved value outside 0.0 to 1.5 is clamped, and an unreadable one is 0.0.
