@@ -143,6 +143,8 @@ HEAT_EXIT_OUTSIDE_C = 18.0
 # start point set near Tc on a unit that rounds the setpoint down would otherwise
 # leave no room between the start and the stop, and the unit would short-cycle.
 HEAT_START_GAP_C = 0.5
+# The Keep On heat margin never reaches the cooling start: it stops this far under it.
+KEEP_ON_MARGIN_GAP_C = 0.1
 
 DIRECTION_DWELL_MINUTES = 120.0
 DIRECTION_BYPASS_C = 3.0
@@ -197,6 +199,8 @@ class DecisionInputs:
     heat_load_note: str | None = None
     # None is night coast switched off: the ladder is exactly what it was without it.
     coast: CoastInputs | None = None
+    # How far over Tc Keep Climate On holds heat. 0.0 turns the unit off over Tc.
+    keep_on_heat_margin: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -326,26 +330,55 @@ def _release_reason(lead: str, why: str, inp: DecisionInputs) -> str:
     return f"{lead}stopped heating, {why}: nothing to do."
 
 
-def opposes_room(unit_action: str | None, temp: float, tc: float) -> bool:
-    """True when a unit running this direction is working against the room."""
-    return (unit_action == ACTION_HEAT and temp > tc) or (
+def opposes_room(unit_action: str | None, temp: float, tc: float, heat_margin: float = 0.0) -> bool:
+    """True when a unit running this direction is working against the room.
+
+    A heating unit only opposes a room more than ``heat_margin`` over Tc.
+    """
+    return (unit_action == ACTION_HEAT and temp > tc + heat_margin) or (
         unit_action == ACTION_COOL and temp < tc
     )
+
+
+def effective_keep_on_margin(band: Band, margin: float, keep_on: bool) -> float:
+    """The Keep On heat margin that applies: none without Keep Climate On, and always
+    ``KEEP_ON_MARGIN_GAP_C`` short of the cooling start, so heat is never held where the
+    room would be cooled."""
+    if not keep_on or not margin > 0.0:
+        return 0.0
+    cap = round(band.cool_start - band.tc - KEEP_ON_MARGIN_GAP_C, 6)
+    return max(0.0, min(margin, cap))
 
 
 _TRAILING_VERDICTS = (": nothing to do.", ": the unit stays off.", "nothing to do.")
 
 
-def _turn_off_reason(reason: str, held: str, temp: float, tc: float) -> str:
-    """Replace a 'nothing to do' verdict with the true one: the unit is turned off."""
+def _without_verdict(reason: str) -> str:
     for suffix in _TRAILING_VERDICTS:
         if reason.endswith(suffix):
-            reason = reason.removesuffix(suffix)
-            break
+            return reason.removesuffix(suffix)
+    return reason
+
+
+def _turn_off_reason(
+    reason: str, held: str, temp: float, tc: float, heat_margin: float = 0.0
+) -> str:
+    """Replace a 'nothing to do' verdict with the true one: the unit is turned off."""
     side = "above" if temp > tc else "below"
+    limit = f"the comfort temperature ({tc:.1f} C)"
+    if held == ACTION_HEAT and heat_margin > 0.0:
+        limit = f"the comfort temperature plus the Keep On heat margin ({tc + heat_margin:.1f} C)"
     return (
-        f"{reason}; Keep Climate On would hold {held}, but the room is {side} "
-        f"the comfort temperature ({tc:.1f} C): turning the unit off."
+        f"{_without_verdict(reason)}; Keep Climate On would hold {held}, but the room is "
+        f"{side} {limit}: turning the unit off."
+    )
+
+
+def _margin_hold_reason(reason: str, tc: float, margin: float) -> str:
+    """Say that the margin is what keeps a heating unit on over the comfort temperature."""
+    return (
+        f"{_without_verdict(reason).rstrip('. ')}; Keep Climate On holds heat until the room "
+        f"is over {tc + margin:.1f} C (the comfort temperature plus the {margin:.1f} K margin)."
     )
 
 
@@ -626,11 +659,12 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
     leaving = action == ACTION_OFF and running in (ACTION_DRY, ACTION_FAN)
     holds_direction = False
     turn_off_held: str | None = None
+    margin = effective_keep_on_margin(inp.band, inp.keep_on_heat_margin, inp.keep_on)
     if action == ACTION_OFF and inp.commands_unit and inp.keep_on:
-        if opposes_room(running, temp, tc):
+        if opposes_room(running, temp, tc, margin):
             turn_off_held = running
         elif leaving and refusal is None and state.last_run in DIRECTIONS:
-            if opposes_room(state.last_run, temp, tc):
+            if opposes_room(state.last_run, temp, tc, margin):
                 turn_off_held = state.last_run
             else:
                 holds_direction = True
@@ -654,12 +688,20 @@ def decide(inp: DecisionInputs, state: DecisionState) -> Decision:
             lead = f"{reason.rstrip('. ')}; "
         reason = lead + f"leaving {what} and holding {action} at {setpoint:.1f} C."
     elif turn_off_held is not None:
-        reason = _turn_off_reason(reason, turn_off_held, temp, tc)
+        reason = _turn_off_reason(reason, turn_off_held, temp, tc, margin)
     elif coast_stop:
         reason = (
             f"{reason}; Keep Climate On does not hold cooling while coasting: "
             "turning the unit off."
         )
+    elif (
+        margin > 0.0
+        and action == ACTION_OFF
+        and running == ACTION_HEAT
+        and inp.commands_unit
+        and temp > tc
+    ):
+        reason = _margin_hold_reason(reason, tc, margin)
 
     fan_since = None
     fan_start_temp = None

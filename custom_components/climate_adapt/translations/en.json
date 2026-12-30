@@ -155,6 +155,9 @@
       "heat_start_below": {
         "name": "Heat Start Below Comfort"
       },
+      "keep_on_heat_margin": {
+        "name": "Keep On Heat Margin"
+      },
       "setpoint_boost_max": {
         "name": "Setpoint boost max"
       },

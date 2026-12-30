@@ -163,9 +163,22 @@ The HVAC Mode select pins what the ladder may do. `heat_cool` lets it choose. `h
 
 Normally, when the ladder says "off" and the unit is running, the integration turns it off. With Keep Climate On, nothing is sent and the unit stays as it is. It never holds a mode against the room:
 
-- Heat with the room above the comfort temperature, or cool with the room below it, is turned off anyway.
+- Heat with the room above the comfort temperature plus the Keep On Heat Margin (0 by default), or cool with the room below the comfort temperature, is turned off anyway.
 - A unit leaving fan or dry goes back to holding the setpoint of its last direction, unless that direction opposes the room.
 - During night coast it does not hold cooling (see below).
+
+#### Keep On Heat Margin
+
+A heating unit that Keep Climate On holds is switched off the moment the room is over the comfort temperature, so the room stops just above it, cools, and the unit has to start again from cold. The Keep On Heat Margin number (per room, 0.0 to 1.5 K in 0.1 steps, default 0.0) holds heat a little longer: the unit is turned off only when the room is over the comfort temperature plus the margin. With a comfort temperature of 22.2 and a margin of 0.5, a heating unit stays on at 22.3 and 22.6 and is turned off at 22.8. Nothing is sent while it is held: the unit keeps the setpoint it has, and the room is not asked to heat harder; the unit is only not switched off yet.
+
+- At 0.0 nothing changes: every decision is the same as without the number.
+- It acts only while Keep Climate On is on. With Keep Climate On off the ladder decides as before, and the margin is ignored.
+- It never reaches the cooling start. The margin used is capped at 0.1 K under the cooling start minus the comfort temperature: with the default band (cooling starts 0.8 K over comfort) at most 0.7 K, more where the empty-room widening has moved the cooling start. The Comfort sensor shows the number you set as `keep_on_heat_margin` and the one in use as `keep_on_heat_margin_effective`.
+- It moves only where Keep Climate On stops a heating unit. Heat start, the dead-zone, the heat setpoint and the setpoint boost, night coast and the evening cooling coast, the fresh-air pause, a manual override and the direction guard are as they were. A coast or a fresh-air pause still turns the unit off.
+- A unit that left heat for fan or dry and has the room inside the margin goes back to heat instead of off.
+- A humid room at or over the comfort temperature still goes to dry first, as before.
+- Heat only. The cooling side is not symmetric: a cooling unit is still turned off once the room is under the comfort temperature.
+- Setting it sends nothing; the next tick decides. Saved across restarts and reloads; a saved value outside 0.0 to 1.5 is clamped, and an unreadable one is 0.0.
 
 ## The direction guard
 
@@ -236,6 +249,7 @@ If the comfort temperature is not right for you, use Hybrid and set your own tar
 | Mode (Auto / Hybrid) | Auto | Where the comfort temperature comes from |
 | Setpoint boost | On | Let the setpoint sent to the unit move past the target while the room does not follow (up to Setpoint boost max, default 2.0 K) |
 | Keep Climate On | Off | Leave a running unit alone instead of turning it off inside the band |
+| Keep On Heat Margin | 0.0 | With Keep Climate On, hold a heating unit until the room is this many kelvin over the comfort temperature (0.0 to 1.5, never reaching the cooling start) |
 | Dry Mode | Off | Allow dry when the air is humid |
 | Night Coast | On | No cooling or drying on a night that will cool the room anyway |
 | Fresh Air Pause | On | Do not restart the unit for a while after the fresh-air scene runs |
