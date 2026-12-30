@@ -354,6 +354,16 @@ class TestThePureParts:
             is expected
         )
 
+    @pytest.mark.parametrize(("above_tc", "expected"), [(0.29, True), (0.31, False)])
+    def test_the_exit_margin_is_three_tenths_of_a_kelvin(
+        self, above_tc: float, expected: bool
+    ) -> None:
+        room = TC_EFF + above_tc
+        assert (
+            on_heating_side(unit_heating=False, room=room, tc=TC_EFF, was_heating_side=True)
+            is expected
+        )
+
 
 class TestTheStoreAndTheNames:
     """Test matrix row 7: what a store of the old release wrote lands in the renamed entities."""
